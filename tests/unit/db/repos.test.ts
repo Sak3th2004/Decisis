@@ -212,7 +212,9 @@ describe('SourcesRepo', () => {
 
     expect(await repo.listByDecision(d.id)).toHaveLength(2);
     expect(await repo.listByDecisions([d.id, other.id, d.id])).toHaveLength(2);
-    expect(await repo.listByProductRef('CONFLUENCE_DECISION_ITEM', '98304')).toHaveLength(1);
+    expect(await repo.listByProductRef('98304', ['CONFLUENCE_DECISION_ITEM', 'CONFLUENCE_DACI'])).toHaveLength(1);
+    expect(await repo.listByProductRef('98304', ['JIRA_COMMENT'])).toEqual([]);
+    expect(await repo.listByProductRef('98304', [])).toEqual([]);
     await expect(repo.upsert(d.id, source({ excerpt: 'x'.repeat(2001) }))).rejects.toThrow();
   });
 });

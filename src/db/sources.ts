@@ -80,11 +80,15 @@ export class SourcesRepo {
     return r ? toRow(r) : null;
   }
 
-  /** Every source captured from one page / issue / comment, e.g. to spot decision items removed by an edit. */
-  async listByProductRef(sourceType: SourceType, productRef: string): Promise<SourceRow[]> {
+  /**
+   * Every source of the given types captured from one page / issue / comment, e.g. to spot decision items removed
+   * by an edit. Types are required because ids of different products can collide (page id vs comment id).
+   */
+  async listByProductRef(productRef: string, sourceTypes: readonly SourceType[]): Promise<SourceRow[]> {
+    if (sourceTypes.length === 0) return [];
     const rows = await this.db.query<Raw>(
-      'SELECT * FROM decision_sources WHERE source_type = ? AND product_ref = ? ORDER BY captured_at, id',
-      [sourceType, productRef],
+      `SELECT * FROM decision_sources WHERE product_ref = ? AND source_type IN (${placeholders(sourceTypes.length)}) ORDER BY captured_at, id`,
+      [productRef, ...sourceTypes],
     );
     return rows.map(toRow);
   }
