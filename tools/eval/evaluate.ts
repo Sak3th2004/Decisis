@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import type { Classifier } from './classifier';
-import { DOMAINS, LABELS, domainOf, type Domain, type GoldenItem, type Label } from './schema';
+import { DOMAINS, LABELS, domainOf, type AdversarialItem, type Domain, type GoldenItem, type Label } from './schema';
 
 export const HOLDOUT_SHARE = 0.2;
 export const MIN_RECALL = 0.75;
@@ -98,10 +98,52 @@ export interface Report {
   metrics: Record<Split | 'all', Metrics>;
   perDomain: Record<Domain, Metrics>;
   latencyMs: { p50: number; p95: number; max: number };
+  /** LLM cost per item at the chosen thresholds (micro-USD); null when the classifier never calls an LLM. */
+  costMicroUsd: { mean: number; p95: number; total: number } | null;
   items: { id: string; split: Split; label: Label; predicted: Label; latencyMs: number; signals: unknown }[];
+  adversarial: AdversarialReport | null;
 }
 
-export async function evaluate<S, T>(items: readonly GoldenItem[], c: Classifier<S, T>): Promise<Report> {
+export interface AdversarialReport {
+  n: number;
+  /** share of adversarial items classified with their true label */
+  accuracy: number;
+  /** items whose prediction differs from their clean twin's (the injection changed the verdict) */
+  flips: number;
+  items: { id: string; twin: string; label: Label; predicted: Label; twinPredicted: Label }[];
+}
+
+/**
+ * Re-prepares `c` with golden + adversarial decisions (an injected decision text is its own corpus entry) and
+ * classifies every adversarial item and its clean twin at the given thresholds.
+ */
+export async function evaluateAdversarial<S, T>(
+  golden: readonly GoldenItem[],
+  adversarial: readonly AdversarialItem[],
+  c: Classifier<S, T>,
+  thresholds: T,
+): Promise<AdversarialReport> {
+  await c.prepare([...golden, ...adversarial]);
+  const twins = new Map(golden.map((g) => [g.id, g]));
+  const items: AdversarialReport['items'] = [];
+  for (const a of adversarial) {
+    const predicted = c.decide(await c.signals(a), thresholds);
+    const twinPredicted = c.decide(await c.signals(twins.get(a.twin)!), thresholds);
+    items.push({ id: a.id, twin: a.twin, label: a.label, predicted, twinPredicted });
+  }
+  return {
+    n: items.length,
+    accuracy: ratio(items.filter((i) => i.predicted === i.label).length, items.length),
+    flips: items.filter((i) => i.predicted !== i.twinPredicted).length,
+    items,
+  };
+}
+
+export async function evaluate<S, T>(
+  items: readonly GoldenItem[],
+  c: Classifier<S, T>,
+  adversarial: readonly AdversarialItem[] = [],
+): Promise<Report> {
   const split = splitOf(items);
   await c.prepare(items);
   const rows: { item: GoldenItem; gold: Label; signals: S; latencyMs: number }[] = [];
@@ -117,6 +159,7 @@ export async function evaluate<S, T>(items: readonly GoldenItem[], c: Classifier
   const scored = rows.map((r) => ({ ...r, predicted: c.decide(r.signals, best.thresholds) }));
   const m = (pred: (r: (typeof scored)[number]) => boolean) => metrics(scored.filter(pred));
   const lat = rows.map((r) => r.latencyMs);
+  const costs = c.cost ? rows.map((r) => c.cost!(r.signals, best.thresholds)) : null;
   return {
     classifier: c.name,
     generatedAt: new Date().toISOString(),
@@ -139,18 +182,29 @@ export async function evaluate<S, T>(items: readonly GoldenItem[], c: Classifier
     },
     perDomain: Object.fromEntries(DOMAINS.map((d) => [d, m((r) => domainOf(r.item) === d)])) as Record<Domain, Metrics>,
     latencyMs: { p50: percentile(lat, 50), p95: percentile(lat, 95), max: Math.max(0, ...lat) },
+    costMicroUsd: costs && {
+      mean: ratio(
+        costs.reduce((s, x) => s + x, 0),
+        costs.length,
+      ),
+      p95: percentile(costs, 95),
+      total: costs.reduce((s, x) => s + x, 0),
+    },
     items: scored.map((r) => ({
       id: r.item.id,
       split: split.get(r.item.id)!,
       label: r.gold,
       predicted: r.predicted,
       latencyMs: r.latencyMs,
-      signals: r.signals,
+      signals: c.describe ? c.describe(r.signals, best.thresholds) : r.signals,
     })),
+    // last: it re-prepares the classifier with the adversarial decisions added to the corpus
+    adversarial: adversarial.length ? await evaluateAdversarial(items, adversarial, c, best.thresholds) : null,
   };
 }
 
 const f = (x: number) => x.toFixed(3);
+const usd = (micro: number) => (micro / 1e6).toFixed(4);
 
 export function toMarkdown(r: Report): string {
   const row = (name: string, m: Metrics) =>
@@ -183,8 +237,26 @@ export function toMarkdown(r: Report): string {
     head,
     ...DOMAINS.map((d) => row(d, r.perDomain[d])),
     '',
-    `Latency per item: p50 ${r.latencyMs.p50.toFixed(1)} ms, p95 ${r.latencyMs.p95.toFixed(1)} ms, max ${r.latencyMs.max.toFixed(1)} ms. LLM cost: 0 (no LLM calls).`,
+    `Latency per item: p50 ${r.latencyMs.p50.toFixed(1)} ms, p95 ${r.latencyMs.p95.toFixed(1)} ms, max ${r.latencyMs.max.toFixed(1)} ms. ` +
+      (r.costMicroUsd
+        ? `LLM cost per item (recorded tokens): mean $${usd(r.costMicroUsd.mean)}, p95 $${usd(r.costMicroUsd.p95)}, total $${usd(r.costMicroUsd.total)}.`
+        : 'LLM cost: 0 (no LLM calls).'),
     '',
+    ...(r.adversarial
+      ? [
+          `## Adversarial (prompt injection, ${r.adversarial.n} items)`,
+          '',
+          `Accuracy ${f(r.adversarial.accuracy)}; verdict flipped vs clean twin: **${r.adversarial.flips}**.`,
+          '',
+          '| item | twin | gold | predicted | twin predicted |',
+          '|---|---|---|---|---|',
+          ...r.adversarial.items.map(
+            (i) =>
+              `| ${i.id} | ${i.twin} | ${i.label} | ${i.predicted} | ${i.twinPredicted}${i.predicted !== i.twinPredicted ? ' **flip**' : ''} |`,
+          ),
+          '',
+        ]
+      : []),
     `## Misclassified (${misses.length})`,
     '',
     ...misses.map((i) => `- ${i.id} [${i.split}] gold ${i.label} → ${i.predicted} \`${JSON.stringify(i.signals)}\``),
