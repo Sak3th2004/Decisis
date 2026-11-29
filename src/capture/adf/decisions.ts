@@ -1,4 +1,5 @@
-// Pure ADF walker: finds decided decision items and the heading path they sit under. No Forge imports.
+// Pure ADF toolkit: plain text, decided decision items with heading path and section context,
+// and the DACI / decision-template heuristic. No Forge imports.
 
 export interface AdfNode {
   type: string;
@@ -7,53 +8,181 @@ export interface AdfNode {
   content?: AdfNode[];
 }
 
-export interface DecisionCandidate {
+export interface DecisionItem {
   localId: string;
   text: string;
   headingPath: string[];
+  /** Text of the heading section the item sits in, windowed around the item. */
+  context: string;
 }
 
-/** Plain text of inline content: text, mentions, emoji, inline cards and hard breaks. */
-export function inlineText(node: AdfNode): string {
+export interface DaciOutcome {
+  text: string;
+  headingPath: string[];
+  /** Background / options sections, for enrichment. */
+  context: string;
+}
+
+export const CONTEXT_MAX = 1500;
+
+// Nodes whose children are inline content: their text is joined without separators.
+const TEXTBLOCKS = new Set(['paragraph', 'heading', 'codeBlock', 'decisionItem', 'taskItem']);
+
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+
+/** Plain text of any node. Inline content is concatenated; block children are separated by newlines. */
+export function toPlainText(node: AdfNode): string {
   switch (node.type) {
     case 'text':
       return node.text ?? '';
     case 'hardBreak':
-      return ' ';
+      return '\n';
     case 'mention':
+    case 'status':
+      return str(node.attrs?.text);
     case 'emoji':
-      return String(node.attrs?.text ?? node.attrs?.shortName ?? '');
+      // attrs.text is sometimes an escaped surrogate pair ("\uD83D..."), shortName is always readable
+      return str(node.attrs?.shortName) || str(node.attrs?.text);
     case 'inlineCard':
-      return String(node.attrs?.url ?? '');
-    default:
-      return (node.content ?? []).map(inlineText).join('');
+    case 'blockCard':
+    case 'embedCard':
+      return str(node.attrs?.url);
+    case 'date': {
+      const d = new Date(Number(node.attrs?.timestamp));
+      return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+    }
   }
+  return (node.content ?? []).map(toPlainText).join(TEXTBLOCKS.has(node.type) ? '' : '\n');
 }
 
-const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
+/** Collapse all whitespace (incl. newlines) to single spaces. */
+export const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-export function extractDecisions(doc: AdfNode): DecisionCandidate[] {
-  const out: DecisionCandidate[] = [];
+/** Collapse whitespace within lines and drop empty lines. */
+const cleanLines = (s: string) => s.split('\n').map(oneLine).filter(Boolean).join('\n');
+
+/** Cut `text` to CONTEXT_MAX chars, keeping the span [offset, offset+len) as central as possible. */
+function windowAround(text: string, offset: number, len: number): string {
+  if (text.length <= CONTEXT_MAX) return text;
+  const start = Math.min(Math.max(0, offset - Math.floor((CONTEXT_MAX - len) / 2)), text.length - CONTEXT_MAX);
+  return text.slice(start, start + CONTEXT_MAX);
+}
+
+interface Section {
+  heading: string;
+  headingPath: string[];
+  text: string;
+}
+
+interface Scan {
+  items: { localId: string; text: string; headingPath: string[]; section: number; offset: number }[];
+  sections: Section[];
+}
+
+// shortcut: recursive walk; ADF nesting is shallow (product editors cap it), switch to an explicit stack if a
+// pathologically deep document ever shows up.
+function scan(doc: AdfNode): Scan {
   const headings: string[] = []; // headings[level-1] = text of the most recent heading at that level
+  const sections: Section[] = [{ heading: '', headingPath: [], text: '' }];
+  const items: Scan['items'] = [];
+  const seen = new Set<string>();
+  const current = () => sections[sections.length - 1] as Section;
+  const append = (s: string) => {
+    const sec = current();
+    if (s) sec.text += (sec.text ? '\n' : '') + s;
+  };
 
   const visit = (node: AdfNode) => {
     if (node.type === 'heading') {
-      const level = Number(node.attrs?.level ?? 1);
-      headings.length = Math.max(0, level - 1);
-      headings[level - 1] = clean(inlineText(node));
+      const level = Math.min(6, Math.max(1, Number(node.attrs?.level) || 1));
+      const text = oneLine(toPlainText(node));
+      headings.length = level - 1;
+      headings[level - 1] = text;
+      sections.push({ heading: text, headingPath: headings.filter(Boolean), text: '' });
       return;
     }
     if (node.type === 'decisionItem') {
       const localId = node.attrs?.localId;
-      const text = clean(inlineText(node));
-      if (node.attrs?.state === 'DECIDED' && typeof localId === 'string' && localId && text) {
-        out.push({ localId, text, headingPath: headings.filter(Boolean) });
+      const text = oneLine(toPlainText(node));
+      const sec = current();
+      // a copied item can repeat its localId; the first occurrence wins so identity stays stable
+      if (node.attrs?.state === 'DECIDED' && typeof localId === 'string' && localId && text && !seen.has(localId)) {
+        seen.add(localId);
+        const offset = sec.text ? sec.text.length + 1 : 0;
+        items.push({ localId, text, headingPath: headings.filter(Boolean), section: sections.length - 1, offset });
       }
+      append(text);
+      return;
+    }
+    if (TEXTBLOCKS.has(node.type)) {
+      append(cleanLines(toPlainText(node)));
       return;
     }
     for (const child of node.content ?? []) visit(child);
   };
 
   visit(doc);
+  return { items, sections };
+}
+
+/** Decided decision items, in document order, with heading path and surrounding section text. */
+export function extractDecisionItems(doc: AdfNode): DecisionItem[] {
+  const { items, sections } = scan(doc);
+  return items.map(({ localId, text, headingPath, section, offset }) => ({
+    localId,
+    text,
+    headingPath,
+    context: windowAround(sections[section]?.text ?? '', offset, text.length),
+  }));
+}
+
+/** Heading/label text reduced to lowercase words: emoji, punctuation and trailing colons removed. */
+const label = (s: string) =>
+  s
+    .replace(/:[a-z0-9_+-]+:/gi, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+const OUTCOME = new Set(['outcome', 'outcomes', 'decision', 'decisions']);
+
+function findAll(node: AdfNode, type: string, out: AdfNode[] = []): AdfNode[] {
+  if (node.type === type) out.push(node);
+  for (const child of node.content ?? []) findAll(child, type, out);
   return out;
+}
+
+/**
+ * DACI / decision-template heuristic: a two-column table with a `Status` row whose value starts with "Decided"
+ * (text or status lozenge) and an `Outcome`/`Decision` row. When that row is empty, a section headed
+ * Outcome/Decision supplies the statement. No outcome, or status not decided, means no candidate.
+ */
+export function extractDaci(doc: AdfNode): DaciOutcome | null {
+  for (const table of findAll(doc, 'table')) {
+    const rows = new Map<string, string>();
+    for (const row of table.content ?? []) {
+      const [key, value] = row.content ?? [];
+      if (key && value) {
+        const k = label(toPlainText(key));
+        if (!rows.has(k)) rows.set(k, cleanLines(toPlainText(value)));
+      }
+    }
+    const status = rows.get('status');
+    if (status === undefined) continue;
+    if (!/^decided\b/i.test(oneLine(status))) return null;
+
+    const { sections } = scan(doc);
+    const context = sections
+      .filter((s) => /background|option/.test(label(s.heading)))
+      .map((s) => s.text)
+      .join('\n')
+      .slice(0, CONTEXT_MAX);
+
+    const fromTable = [...rows].find(([k, v]) => OUTCOME.has(k) && v)?.[1];
+    if (fromTable) return { text: oneLine(fromTable), headingPath: [], context };
+    const section = sections.find((s) => OUTCOME.has(label(s.heading)) && s.text);
+    return section ? { text: oneLine(section.text), headingPath: section.headingPath, context } : null;
+  }
+  return null;
 }

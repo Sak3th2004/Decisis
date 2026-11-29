@@ -1,0 +1,12 @@
+{
+  "description": "empty document",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": []
+  },
+  "expected": {
+    "items": [],
+    "daci": null
+  }
+}

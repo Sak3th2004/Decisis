@@ -1,0 +1,51 @@
+{
+  "description": "decided item with only whitespace or a media node is ignored",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "decisionList",
+        "attrs": {
+          "localId": "list"
+        },
+        "content": [
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "x1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "   "
+              }
+            ]
+          },
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "x2"
+            },
+            "content": [
+              {
+                "type": "mediaInline",
+                "attrs": {
+                  "id": "m",
+                  "type": "file",
+                  "collection": ""
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [],
+    "daci": null
+  }
+}

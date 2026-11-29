@@ -1,0 +1,115 @@
+{
+  "description": "bullet, ordered and task lists are context, never candidates",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Plan"
+          }
+        ]
+      },
+      {
+        "type": "bulletList",
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "We decided to use REST."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "orderedList",
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Decision: adopt Kafka."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "attrs": {
+          "order": 1
+        }
+      },
+      {
+        "type": "taskList",
+        "content": [
+          {
+            "type": "taskItem",
+            "attrs": {
+              "localId": "task",
+              "state": "DONE"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Write the ADR"
+              }
+            ]
+          }
+        ],
+        "attrs": {
+          "localId": "tl"
+        }
+      },
+      {
+        "type": "decisionList",
+        "attrs": {
+          "localId": "list"
+        },
+        "content": [
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "li1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Use webhooks for payment status."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "li1",
+        "text": "Use webhooks for payment status.",
+        "headingPath": ["Plan"],
+        "contextIncludes": "Write the ADR"
+      }
+    ],
+    "daci": null
+  }
+}

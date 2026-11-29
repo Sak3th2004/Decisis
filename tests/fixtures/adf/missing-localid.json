@@ -1,0 +1,33 @@
+{
+  "description": "decided item without localId is ignored",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "decisionList",
+        "attrs": {
+          "localId": "list"
+        },
+        "content": [
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "no id"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [],
+    "daci": null
+  }
+}

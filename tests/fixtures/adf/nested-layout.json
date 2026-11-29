@@ -1,0 +1,99 @@
+{
+  "description": "decisions in two layout columns",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "layoutSection",
+        "content": [
+          {
+            "type": "layoutColumn",
+            "content": [
+              {
+                "type": "decisionList",
+                "attrs": {
+                  "localId": "list"
+                },
+                "content": [
+                  {
+                    "type": "decisionItem",
+                    "attrs": {
+                      "state": "DECIDED",
+                      "localId": "l1"
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "left column"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "attrs": {
+              "width": 50
+            }
+          },
+          {
+            "type": "layoutColumn",
+            "content": [
+              {
+                "type": "heading",
+                "attrs": {
+                  "level": 3
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Right"
+                  }
+                ]
+              },
+              {
+                "type": "decisionList",
+                "attrs": {
+                  "localId": "list"
+                },
+                "content": [
+                  {
+                    "type": "decisionItem",
+                    "attrs": {
+                      "state": "DECIDED",
+                      "localId": "l2"
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "right column"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "attrs": {
+              "width": 50
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "l1",
+        "text": "left column",
+        "headingPath": []
+      },
+      {
+        "localId": "l2",
+        "text": "right column",
+        "headingPath": ["Right"]
+      }
+    ],
+    "daci": null
+  }
+}

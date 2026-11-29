@@ -1,0 +1,68 @@
+{
+  "description": "emoji renders as shortName, also with an escaped text attr",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "emoji",
+            "attrs": {
+              "id": "1f31f",
+              "text": "\\uD83C\\uDF1F",
+              "shortName": ":star2:"
+            }
+          },
+          {
+            "type": "text",
+            "text": " Outcome"
+          }
+        ]
+      },
+      {
+        "type": "decisionList",
+        "attrs": {
+          "localId": "list"
+        },
+        "content": [
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "em1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Ship it "
+              },
+              {
+                "type": "emoji",
+                "attrs": {
+                  "shortName": ":rocket:",
+                  "id": "1f680",
+                  "text": "🚀"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "em1",
+        "text": "Ship it :rocket:",
+        "headingPath": [":star2: Outcome"]
+      }
+    ],
+    "daci": null
+  }
+}

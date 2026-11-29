@@ -1,0 +1,47 @@
+{
+  "description": "hard breaks collapse to single spaces in the statement",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "decisionList",
+        "attrs": {
+          "localId": "list"
+        },
+        "content": [
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Keep  Postgres"
+              },
+              {
+                "type": "hardBreak"
+              },
+              {
+                "type": "text",
+                "text": "for billing"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "b1",
+        "text": "Keep Postgres for billing",
+        "headingPath": []
+      }
+    ],
+    "daci": null
+  }
+}

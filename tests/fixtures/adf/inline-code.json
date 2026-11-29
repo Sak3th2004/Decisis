@@ -1,0 +1,78 @@
+{
+  "description": "code marks and code blocks are plain text",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Config"
+          }
+        ]
+      },
+      {
+        "type": "codeBlock",
+        "attrs": {
+          "language": "yaml"
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "ttl: 300"
+          }
+        ]
+      },
+      {
+        "type": "decisionList",
+        "attrs": {
+          "localId": "list"
+        },
+        "content": [
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "c1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Cache tenant config with "
+              },
+              {
+                "type": "text",
+                "text": "ttl=300",
+                "marks": [
+                  {
+                    "type": "code"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " seconds."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "c1",
+        "text": "Cache tenant config with ttl=300 seconds.",
+        "headingPath": ["Config"],
+        "contextIncludes": "ttl: 300"
+      }
+    ],
+    "daci": null
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "description": "inline cards render as URL, link marks keep their text",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "decisionList",
+        "attrs": {
+          "localId": "list"
+        },
+        "content": [
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "k1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Follow "
+              },
+              {
+                "type": "text",
+                "text": "the API guide",
+                "marks": [
+                  {
+                    "type": "link",
+                    "attrs": {
+                      "href": "https://example.com/guide"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " and "
+              },
+              {
+                "type": "inlineCard",
+                "attrs": {
+                  "url": "https://example.com/adr/7"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "k1",
+        "text": "Follow the API guide and https://example.com/adr/7",
+        "headingPath": []
+      }
+    ],
+    "daci": null
+  }
+}

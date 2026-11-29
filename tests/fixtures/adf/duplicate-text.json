@@ -1,0 +1,58 @@
+{
+  "description": "same text, different localId -> two candidates",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "decisionList",
+        "attrs": {
+          "localId": "list"
+        },
+        "content": [
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "d1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Use REST."
+              }
+            ]
+          },
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "d2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Use REST."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "d1",
+        "text": "Use REST.",
+        "headingPath": []
+      },
+      {
+        "localId": "d2",
+        "text": "Use REST.",
+        "headingPath": []
+      }
+    ],
+    "daci": null
+  }
+}
