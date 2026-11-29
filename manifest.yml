@@ -48,10 +48,16 @@ modules:
     - key: backfill-consumer
       queue: backfill-queue
       function: backfill-consumer-fn
+    - key: maintenance-consumer
+      queue: maintenance-queue
+      function: maintenance-consumer-fn
   scheduledTrigger:
     - key: nightly-reconcile
       function: nightly-fn
       interval: day
+    - key: hourly-maintenance
+      function: hourly-fn
+      interval: hour
   sql:
     - key: main
       engine: mysql
@@ -241,8 +247,13 @@ modules:
     - key: backfill-consumer-fn
       handler: index.backfillConsumer
       timeoutSeconds: 900
+    - key: maintenance-consumer-fn
+      handler: index.maintenanceConsumer
+      timeoutSeconds: 900
     - key: nightly-fn
       handler: index.nightly
+    - key: hourly-fn
+      handler: index.hourly
     - key: action-router-fn
       handler: index.actionRouter
     - key: ui-resolver-fn
