@@ -3,12 +3,16 @@ import Resolver from '@forge/resolver';
 import { forgeDb } from '../../db/forgeDb';
 import { migrationStatus } from '../../db/migrate';
 import { S } from '../../frontend/strings';
-import { canAfford, chatJson, spend, usageToday } from '../../intelligence/llm';
+import { toPlainText, type AdfNode } from '../../capture/adf/decisions';
+import { budget, canAfford, chatJson, enrichDecision, spend, usageToday } from '../../intelligence/llm';
 import { log } from '../../platform/log';
 import { userAri } from '../../twg/client';
 import { twgAsUser } from '../../twg/forge';
 import { USER_TEAMS, type TeamNode } from '../../twg/queries';
 import { listDecisions, pageDecisionCount, pageDecisions } from '../../ui-api/decisions';
+import { getIssueGuard, recheckIssue, resolveConflict, type IssueView, type JiraAccess } from '../../ui-api/guard';
+import { recordDecision } from '../../ui-api/record';
+import { guardDeps } from './guardWiring';
 
 const resolver = new Resolver();
 const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
@@ -104,6 +108,54 @@ resolver.define('listDecisions', ({ payload, context }) => {
 });
 
 resolver.define('getPageDecisions', ({ payload }) => pageDecisions(forgeDb, payload, canViewPage, registerPath()));
+
+// ---------- Jira issue panel ----------
+// Both calls run as the user, so Jira's own permissions decide what the panel may show or change.
+const jira: JiraAccess = {
+  async readIssue(issueKey): Promise<IssueView | null> {
+    const res = await api
+      .asUser()
+      .requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,description,updated`, {
+        headers: { Accept: 'application/json' },
+      });
+    if (!res.ok) {
+      if (res.status !== 403 && res.status !== 404) log.warn('ui.issue.read', { issueKey, status: res.status });
+      return null;
+    }
+    const body = (await res.json()) as {
+      self?: string;
+      fields?: { summary?: string; description?: AdfNode | null; updated?: string };
+    };
+    const f = body.fields ?? {};
+    return {
+      text: [f.summary ?? '', f.description ? toPlainText(f.description) : ''].join('\n').trim(),
+      updated: f.updated ?? '',
+      url: `${new URL(body.self ?? '').origin}/browse/${issueKey}`,
+    };
+  },
+  async canEditIssue(issueKey) {
+    const res = await api
+      .asUser()
+      .requestJira(route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=EDIT_ISSUES`, {
+        headers: { Accept: 'application/json' },
+      });
+    if (!res.ok) return false;
+    const body = (await res.json()) as { permissions?: { EDIT_ISSUES?: { havePermission?: boolean } } };
+    return body.permissions?.EDIT_ISSUES?.havePermission === true;
+  },
+};
+const aiLimited = async () => (await spend.status()).exhausted || (await budget.isExhausted());
+
+resolver.define('getIssueGuard', ({ payload }) =>
+  getIssueGuard(forgeDb, payload, guardDeps, jira, { registerPath: registerPath(), aiLimited }),
+);
+resolver.define('resolveConflict', ({ payload, context }) =>
+  resolveConflict(forgeDb, payload, context.accountId, guardDeps, jira),
+);
+resolver.define('recheckIssue', ({ payload }) => recheckIssue(payload, guardDeps, jira));
+resolver.define('recordDecision', ({ payload, context }) =>
+  recordDecision(forgeDb, payload, context.accountId, jira, enrichDecision, registerPath()),
+);
 
 export const uiResolver = resolver.getDefinitions();
 
