@@ -1,6 +1,6 @@
 import type { DecisionCandidate } from '../../contracts/decision';
 import type { EnrichedDecision } from '../../contracts/llm';
-import { isVerbatim, normalizeText } from '../quote';
+import { isVerbatim, normalizeText, ZERO_WIDTH } from '../quote';
 
 // Enrichment: one captured decision -> structured record. Page text is untrusted: it sits inside tags,
 // the model is told not to obey it, and every quoted field is verified against it afterwards.
@@ -30,9 +30,17 @@ Rules:
 - scope: list only project keys, space keys, components and labels named explicitly in the text, plus the space or project given in <location>. Set "global" to true only if the text says the decision applies everywhere, for example "all services" or "across the company".
 - predicates: MUST and MUST_NOT for firm rules, PREFER and AVOID for guidance. "subject" is the thing governed (a technology, service, pattern or practice). "subjectTerms" are up to 5 names or spellings of the subject that a work item might use. "actionTerms" are up to 6 verbs or phrases that would show the rule being followed or broken (for example "integrate with", "call", "migrate to"). "conditionText" is the when/unless clause, otherwise null.`;
 
-/** Removes our delimiter tags from untrusted text so it cannot close or open a block. */
-export const neutralize = (s: string): string =>
-  s.replace(/<\s*\/?\s*(source|decision|location|previous_output)\b[^>]*>/gi, '');
+const DELIMITER = /<\s*\/?\s*(source|decision|location|previous_output|notes|work_item)\b[^>]*>/gi;
+
+/**
+ * Removes our delimiter tags from untrusted text so it cannot close or open a block. Zero-width characters
+ * go first so they cannot hide a tag, and it repeats until stable so "<sou<source>rce>" cannot rebuild one.
+ */
+export function neutralize(s: string): string {
+  let out = s.replace(ZERO_WIDTH, '');
+  for (let prev = ''; prev !== out;) [prev, out] = [out, out.replace(DELIMITER, '')];
+  return out;
+}
 
 export interface EnrichPrompt {
   system: string;
