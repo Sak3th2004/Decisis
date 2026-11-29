@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { DecisionRef } from './decision';
+import { DecisionRef, type GuardPredicate } from './decision';
+import type { LlmVerdict } from './llm';
 
 export const Verdict = z.enum(['CONFLICT', 'RELATED', 'ALIGNED', 'UNRELATED']);
 export const ConflictState = z.enum(['OPEN', 'ACKNOWLEDGED', 'SUPERSEDING', 'DISMISSED', 'RESOLVED']);
@@ -35,3 +36,54 @@ export type ConflictState = z.infer<typeof ConflictState>;
 export type ResolutionAction = z.infer<typeof ResolutionAction>;
 export type Finding = z.infer<typeof Finding>;
 export type Conflict = z.infer<typeof Conflict>;
+
+// ---------- Sprint 2 additions (guard ↔ adjudication ↔ UI) ----------
+
+/** A past exception to the same decision, shown as precedent next to a new conflict. */
+export const PrecedentEntry = z.object({
+  decisionId: DecisionRef,
+  issueKey: z.string(),
+  note: z.string(),
+  by: z.string().nullable(),
+  at: z.string(),
+  similarity: z.number().min(0).max(1),
+});
+export type PrecedentEntry = z.infer<typeof PrecedentEntry>;
+
+/** Findings may carry precedents; absent means none were found or the lookup was skipped. */
+export const FindingWithPrecedents = Finding.extend({ precedents: z.array(PrecedentEntry).max(3).optional() });
+export type FindingWithPrecedents = z.infer<typeof FindingWithPrecedents>;
+
+export interface AdjudicationInput {
+  decision: {
+    ref: string;
+    title: string;
+    statement: string;
+    rationale: string | null;
+    /** Verbatim source text; decisionQuote must verify against statement + this. */
+    sourceExcerpt: string;
+    predicates: GuardPredicate[];
+  };
+  /** Work item key, or null for a free-text proposal (check-proposal). */
+  workItem: { key: string | null; text: string };
+}
+export interface AdjudicationResult {
+  verdict: LlmVerdict;
+  /** true only when both quotes verified against their sources. */
+  verified: boolean;
+  model: string;
+  escalated: boolean;
+}
+/** Returns null when the LLM is unavailable, the budget is spent, the deadline passes or output stays invalid. */
+export type Adjudicator = (
+  input: AdjudicationInput,
+  opts: { allowEscalation: boolean; deadlineMs: number },
+) => Promise<AdjudicationResult | null>;
+
+/** UI → guard lifecycle command; actor comes from the Forge context, never from the client. */
+export interface ResolutionCommand {
+  conflictId: string;
+  action: ResolutionAction;
+  note: string;
+  actorAccountId: string;
+}
