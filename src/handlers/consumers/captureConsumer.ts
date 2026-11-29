@@ -2,9 +2,13 @@ import api, { route, type APIResponse } from '@forge/api';
 import type { AsyncEvent } from '@forge/events';
 import { z } from 'zod';
 import type { AdfNode } from '../../capture/adf/decisions';
-import { commentCandidates, descriptionCandidates, hashStatement, pageCandidates } from '../../capture/candidates';
+import { commentCandidates, descriptionCandidates, pageCandidates } from '../../capture/candidates';
+import { captureTarget, persistCapture } from '../../capture/persist';
 import { CaptureJob, DecisionCandidate } from '../../contracts';
+import { forgeDb } from '../../db/forgeDb';
+import { enrichDecision } from '../../intelligence/llm';
 import { log } from '../../platform/log';
+import { captureSpaceAllowed, getSettings } from '../../platform/settings';
 
 // Only the root is checked; the walker tolerates missing/unknown node fields.
 const Adf = z.object({ type: z.literal('doc'), content: z.array(z.object({ type: z.string() }).loose()) }).loose();
@@ -113,20 +117,22 @@ export async function captureConsumer(event: AsyncEvent): Promise<void> {
     log.error('capture.job.invalid', {});
     return;
   }
+  // Settings can change between enqueue and delivery.
+  if (job.data.kind === 'page' && !captureSpaceAllowed(await getSettings(), job.data.spaceKey)) {
+    log.info('capture.page.ignored', { reason: 'space-not-captured', spaceKey: job.data.spaceKey });
+    return;
+  }
   const started = Date.now();
   const all = await candidatesFor(job.data, new Date().toISOString());
   if (all === null) return;
   const candidates = all.filter((c) => DecisionCandidate.safeParse(c).success);
-  // Persistence lands with the repositories: diffSources(stored, candidates) → create / new version / SOURCE_REMOVED.
-  log.info('capture.candidates', {
+  const summary = await persistCapture(forgeDb, enrichDecision, captureTarget(job.data), candidates);
+  log.info('capture.persisted', {
     kind: job.data.kind,
+    ref: captureTarget(job.data).productRef,
     candidates: candidates.length,
     invalid: all.length - candidates.length,
-    sources: candidates.map((c) => ({
-      type: c.source.sourceType,
-      localId: c.source.localId,
-      hash: hashStatement(c.statement).slice(0, 12),
-    })),
+    ...summary,
     ms: Date.now() - started,
   });
 }
