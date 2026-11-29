@@ -18,7 +18,8 @@
     "test": "vitest run",
     "coverage": "vitest run --coverage",
     "build": "npm --prefix static/register run build",
-    "check:no-demo-data": "bash tools/ci/no-demo-data.sh"
+    "check:no-demo-data": "bash tools/ci/no-demo-data.sh",
+    "eval": "tsx tools/eval/run.ts"
   },
   "dependencies": {
     "@forge/api": "^8.5.1",
