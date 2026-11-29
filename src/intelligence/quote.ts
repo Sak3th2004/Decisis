@@ -1,6 +1,6 @@
 // Quote verification: an LLM quote is evidence only if it is a verbatim (normalised) substring of the source.
 
-const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
+export const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g;
 
 export function normalizeText(s: string): string {
   return s
