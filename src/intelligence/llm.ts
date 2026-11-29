@@ -1,15 +1,21 @@
 import { chat, list } from '@forge/llm';
 import { sql } from '@forge/sql';
+import type { z } from 'zod';
+import type { DecisionCandidate } from '../contracts/decision';
+import { EnrichedDecision } from '../contracts/llm';
 import { log } from '../platform/log';
-import { pickModel, type Tier } from './models';
+import { kvGet, kvSet } from '../platform/kvs';
+import { createBudget, estimateTokens } from './budget';
+import { completeJson as completeJsonWith } from './json';
+import { createModelResolver, type Tier } from './models';
+import { buildEnrichPrompt, ENRICH_MAX_OUTPUT_TOKENS, finalizeEnrichment } from './prompts/enrich';
 
 // Thin Forge LLM adapter. Sampling parameters are not sent: several current models reject `temperature`,
 // so determinism comes from strict JSON prompts, schema validation and quote verification instead.
 
-export async function resolveModel(tier: Tier): Promise<string | null> {
-  const { models } = await list();
-  return pickModel(models, tier);
-}
+const store = { get: kvGet, set: kvSet };
+export const budget = createBudget(store);
+export const resolveModel = createModelResolver(store, async () => (await list()).models);
 
 export interface ChatResult {
   model: string;
@@ -18,17 +24,8 @@ export interface ChatResult {
   outputTokens: number;
 }
 
-export async function chatJson(
-  purpose: string,
-  tier: Tier,
-  system: string,
-  user: string,
-  maxTokens: number,
-): Promise<ChatResult> {
-  const model = await resolveModel(tier);
-  if (!model) throw new Error(`no active ${tier} model`);
-  const started = Date.now();
-  const res = await chat({
+async function chatOnce(model: string, system: string, user: string, maxTokens: number) {
+  return chat({
     model,
     max_completion_tokens: maxTokens,
     messages: [
@@ -36,13 +33,72 @@ export async function chatJson(
       { role: 'user', content: user },
     ],
   });
+}
+
+/** One chat round trip. Records usage in llm_usage and the daily budget. Does not check the budget. */
+export async function chatJson(
+  purpose: string,
+  tier: Tier,
+  system: string,
+  user: string,
+  maxTokens: number,
+): Promise<ChatResult> {
+  let model = await resolveModel(tier);
+  if (!model) throw new Error(`no active ${tier} model`);
+  const started = Date.now();
+  let res;
+  try {
+    res = await chatOnce(model, system, user, maxTokens);
+  } catch (e) {
+    // The cached model may have been retired since it was listed: re-list and retry once on a different model.
+    const next = await resolveModel(tier, true);
+    if (!next || next === model) throw e;
+    log.warn('llm.model.replaced', { purpose, from: model, to: next });
+    model = next;
+    res = await chatOnce(model, system, user, maxTokens);
+  }
   const content = res.choices[0]?.message.content;
   const text = typeof content === 'string' ? content : (content ?? []).map((p) => p.text).join('');
   const inputTokens = res.usage?.input_tokens ?? 0;
   const outputTokens = res.usage?.output_tokens ?? 0;
-  await recordUsage(purpose, model, inputTokens, outputTokens);
+  await Promise.all([
+    recordUsage(purpose, model, inputTokens, outputTokens),
+    budget.recordSpend(inputTokens + outputTokens),
+  ]);
   log.info('llm.chat', { purpose, model, inputTokens, outputTokens, ms: Date.now() - started });
   return { model, text, inputTokens, outputTokens };
+}
+
+/**
+ * Budget-checked structured call: validates the reply against `schema`, makes one repair call if needed,
+ * and returns null (fail closed) when the budget is spent, the model is unavailable or output stays invalid.
+ * Callers treat null as "use deterministic mode".
+ */
+export async function completeJson<T>(
+  purpose: string,
+  tier: Tier,
+  system: string,
+  user: string,
+  maxTokens: number,
+  schema: z.ZodType<T>,
+): Promise<T | null> {
+  try {
+    return await completeJsonWith(schema, async (repair) => {
+      const prompt = repair ? `${user}\n\n${repair}` : user;
+      if (!(await budget.canSpend(estimateTokens(system + prompt, maxTokens)))) return null;
+      return (await chatJson(purpose, tier, system, prompt, maxTokens)).text;
+    });
+  } catch (e) {
+    log.error('llm.call.failed', { purpose, message: e instanceof Error ? e.message : String(e) });
+    return null;
+  }
+}
+
+/** Structured, quote-verified enrichment of a captured decision; null means "store it unenriched". */
+export async function enrichDecision(c: DecisionCandidate): Promise<EnrichedDecision | null> {
+  const p = buildEnrichPrompt(c);
+  const raw = await completeJson('enrich', 'haiku', p.system, p.user, ENRICH_MAX_OUTPUT_TOKENS, EnrichedDecision);
+  return raw && finalizeEnrichment(raw, p.source, c);
 }
 
 async function recordUsage(purpose: string, model: string, input: number, output: number): Promise<void> {
