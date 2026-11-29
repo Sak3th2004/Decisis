@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 // Pure model selection: newest active model of a tier, from the live `list()` response. No model ids in code.
 
 export type Tier = 'haiku' | 'sonnet' | 'opus';
@@ -22,4 +24,32 @@ export function pickModel(models: ListedModel[], tier: Tier): string | null {
   const candidates = models.filter((m) => m.class.toLowerCase() === tier && m.status.toLowerCase() === 'active');
   candidates.sort((a, b) => compareVersions(versionOf(b.model), versionOf(a.model)));
   return candidates[0]?.model ?? null;
+}
+
+/** The two KVS operations intelligence code needs (signature-compatible with src/platform/kvs.ts). */
+export interface KvStore {
+  get<T>(key: string, schema: z.ZodType<T>): Promise<T | null>;
+  set<T>(key: string, value: T, ttlSeconds?: number): Promise<void>;
+}
+
+const MODELS_KEY = 'llm:models';
+const MODELS_TTL_S = 24 * 60 * 60;
+const CachedModels = z.object({
+  at: z.number(),
+  models: z.array(z.object({ model: z.string(), status: z.string(), class: z.string() })),
+});
+
+/**
+ * Model resolution with the `list()` response cached in KVS for 24 h. `fresh` bypasses the cache,
+ * used after a chat failure so a retired model is replaced by the next active one of its tier.
+ */
+export function createModelResolver(store: KvStore, fetchList: () => Promise<ListedModel[]>, now = Date.now) {
+  return async (tier: Tier, fresh = false): Promise<string | null> => {
+    const cached = fresh ? null : await store.get(MODELS_KEY, CachedModels);
+    // TTL expiry in KVS is lazy (up to 48 h), so the timestamp is checked too.
+    if (cached && now() - cached.at < MODELS_TTL_S * 1000) return pickModel(cached.models, tier);
+    const models = (await fetchList()).map((m) => ({ model: m.model, status: m.status, class: m.class }));
+    await store.set(MODELS_KEY, { at: now(), models }, MODELS_TTL_S);
+    return pickModel(models, tier);
+  };
 }
