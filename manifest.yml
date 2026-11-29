@@ -3,6 +3,12 @@ app:
   runtime:
     name: nodejs24.x
     memoryMB: 512
+  # One installation shared by Jira and Confluence, so both products use the same Forge SQL/KVS data.
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
   rovo:
     tag: precdnt
     description: Team decision memory. Search decisions and check work or proposals against them.
