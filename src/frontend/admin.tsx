@@ -33,7 +33,6 @@ function TeamworkGraphCheck() {
 function Admin() {
   return (
     <Stack space="space.200">
-      <Heading size="medium">{S.appName}</Heading>
       <Heading size="small">{S.twgTitle}</Heading>
       <TeamworkGraphCheck />
     </Stack>
