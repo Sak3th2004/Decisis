@@ -11,6 +11,7 @@ type Diagnostics =
       data: {
         db: { applied: number; total: number };
         usage: { calls: number; inputTokens: number; outputTokens: number } | null;
+        spend: { spentMicros: number; capMicros: number; exhausted: boolean } | null;
       };
     }
   | Failure;
@@ -22,6 +23,8 @@ function call<T>(name: string): Promise<T | Failure> {
     () => ({ ok: false }) as Failure,
   );
 }
+
+const usd = (micros: number) => (micros / 1_000_000).toFixed(micros < 10_000 ? 4 : 2);
 
 function TeamworkGraphCheck() {
   const [status, setStatus] = useState<TwgStatus | null>(null);
@@ -71,6 +74,10 @@ function DiagnosticsPanel() {
           {diag.data.usage && (
             <Text>{S.aiUsage(diag.data.usage.calls, diag.data.usage.inputTokens + diag.data.usage.outputTokens)}</Text>
           )}
+          {diag.data.spend && (
+            <Text>{S.aiSpend(usd(diag.data.spend.spentMicros), usd(diag.data.spend.capMicros))}</Text>
+          )}
+          {diag.data.spend?.exhausted && <Text>{S.aiCapReached}</Text>}
         </SectionMessage>
       )}
       <Button onClick={runAi} isDisabled={ai === 'running'}>
