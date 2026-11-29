@@ -13,9 +13,11 @@ export default defineConfig({
         'src/domain/**',
         'src/intelligence/**',
         'src/platform/**',
+        'src/db/**',
+        'src/twg/**',
       ],
       // thin Forge adapters are exercised on the dev site, not in unit tests
-      exclude: ['src/intelligence/llm.ts'],
+      exclude: ['src/intelligence/llm.ts', 'src/db/migrate.ts', 'src/db/schema.ts', 'src/twg/forge.ts'],
       thresholds: { lines: 80 },
     },
   },
