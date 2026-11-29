@@ -1,6 +1,7 @@
 // Structured JSON logs. Strings are cut to 80 chars so user content never lands in logs in full.
 const MAX = 80;
-const SECRET = /token|secret|authorization|password/i;
+// Redact secret-bearing keys (apiToken, password, authorization) but not counters like inputTokens.
+const SECRET = /(token|secret|authorization|password|cookie)$/i;
 
 type Fields = Record<string, unknown>;
 
