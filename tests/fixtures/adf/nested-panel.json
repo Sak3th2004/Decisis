@@ -1,0 +1,70 @@
+{
+  "description": "decision inside an info panel",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Security"
+          }
+        ]
+      },
+      {
+        "type": "panel",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Read before shipping."
+              }
+            ]
+          },
+          {
+            "type": "decisionList",
+            "attrs": {
+              "localId": "list"
+            },
+            "content": [
+              {
+                "type": "decisionItem",
+                "attrs": {
+                  "state": "DECIDED",
+                  "localId": "p1"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Personal data must never be written to logs."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "attrs": {
+          "panelType": "info"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "p1",
+        "text": "Personal data must never be written to logs.",
+        "headingPath": ["Security"],
+        "contextIncludes": "Read before shipping."
+      }
+    ],
+    "daci": null
+  }
+}

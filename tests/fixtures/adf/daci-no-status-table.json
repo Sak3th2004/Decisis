@@ -1,0 +1,34 @@
+{
+  "description": "an Outcome heading alone (no status table) is not a DACI page",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Outcome"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "We picked Kafka."
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [],
+    "daci": null
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "description": "a shallower heading resets deeper ones",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 1
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "A"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 3
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "A.x"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "B"
+          }
+        ]
+      },
+      {
+        "type": "decisionList",
+        "attrs": {
+          "localId": "list"
+        },
+        "content": [
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "z1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "x"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "z1",
+        "text": "x",
+        "headingPath": ["A", "B"]
+      }
+    ],
+    "daci": null
+  }
+}

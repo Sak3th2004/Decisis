@@ -1,0 +1,47 @@
+{
+  "description": "mention renders as its @text",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "decisionList",
+        "attrs": {
+          "localId": "list"
+        },
+        "content": [
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "m1"
+            },
+            "content": [
+              {
+                "type": "mention",
+                "attrs": {
+                  "id": "account-1",
+                  "text": "@Driver Person"
+                }
+              },
+              {
+                "type": "text",
+                "text": " owns the rollout"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "m1",
+        "text": "@Driver Person owns the rollout",
+        "headingPath": []
+      }
+    ],
+    "daci": null
+  }
+}

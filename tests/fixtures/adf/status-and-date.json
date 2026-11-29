@@ -1,0 +1,57 @@
+{
+  "description": "status lozenge and date nodes become text",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "decisionList",
+        "attrs": {
+          "localId": "list"
+        },
+        "content": [
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "s1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Freeze releases until "
+              },
+              {
+                "type": "date",
+                "attrs": {
+                  "timestamp": "1767225600000"
+                }
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "status",
+                "attrs": {
+                  "text": "APPROVED",
+                  "color": "green"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "s1",
+        "text": "Freeze releases until 2026-01-01 APPROVED",
+        "headingPath": []
+      }
+    ],
+    "daci": null
+  }
+}

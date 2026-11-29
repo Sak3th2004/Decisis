@@ -1,0 +1,91 @@
+{
+  "description": "decisions inside expand and nestedExpand",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "expand",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Details"
+              }
+            ]
+          },
+          {
+            "type": "nestedExpand",
+            "content": [
+              {
+                "type": "decisionList",
+                "attrs": {
+                  "localId": "list"
+                },
+                "content": [
+                  {
+                    "type": "decisionItem",
+                    "attrs": {
+                      "state": "DECIDED",
+                      "localId": "e2"
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "inner expand"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "attrs": {
+              "title": "inner"
+            }
+          },
+          {
+            "type": "decisionList",
+            "attrs": {
+              "localId": "list"
+            },
+            "content": [
+              {
+                "type": "decisionItem",
+                "attrs": {
+                  "state": "DECIDED",
+                  "localId": "e1"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "outer expand"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "attrs": {
+          "title": "outer"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "e2",
+        "text": "inner expand",
+        "headingPath": []
+      },
+      {
+        "localId": "e1",
+        "text": "outer expand",
+        "headingPath": []
+      }
+    ],
+    "daci": null
+  }
+}

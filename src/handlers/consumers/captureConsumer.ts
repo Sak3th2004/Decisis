@@ -1,32 +1,132 @@
-import api, { route } from '@forge/api';
+import api, { route, type APIResponse } from '@forge/api';
 import type { AsyncEvent } from '@forge/events';
 import { z } from 'zod';
-import { extractDecisions, type AdfNode } from '../../capture/adf/decisions';
+import type { AdfNode } from '../../capture/adf/decisions';
+import { commentCandidates, descriptionCandidates, hashStatement, pageCandidates } from '../../capture/candidates';
+import { CaptureJob, DecisionCandidate } from '../../contracts';
 import { log } from '../../platform/log';
 
-const Job = z.object({ kind: z.literal('page'), pageId: z.string().regex(/^\d+$/), spaceKey: z.string() });
-const PageBody = z.object({ body: z.object({ atlas_doc_format: z.object({ value: z.string() }) }) });
+// Only the root is checked; the walker tolerates missing/unknown node fields.
+const Adf = z.object({ type: z.literal('doc'), content: z.array(z.object({ type: z.string() }).loose()) }).loose();
+
+const PageBody = z.object({
+  authorId: z.string().nullish(),
+  body: z.object({ atlas_doc_format: z.object({ value: z.string() }) }),
+  _links: z.object({ base: z.string().url(), webui: z.string() }),
+});
+const IssueBody = z.object({
+  fields: z.object({ description: Adf.nullish(), project: z.object({ key: z.string() }) }),
+});
+const CommentBody = z.object({
+  body: Adf,
+  author: z.object({ accountId: z.string(), accountType: z.string().optional() }).optional(),
+});
+const ServerInfo = z.object({ baseUrl: z.string().url() });
+
+/** JSON body, or null when the item is gone / not visible to the app (404). Other failures throw so the queue retries. */
+async function fetchJson(res: APIResponse, what: string, ref: string): Promise<unknown> {
+  if (res.ok) return res.json();
+  log.warn('capture.fetch-failed', { what, ref, status: res.status });
+  if (res.status === 404) return null;
+  throw new Error(`${what} fetch failed: ${res.status}`);
+}
+
+async function jiraBaseUrl(): Promise<string> {
+  const info = ServerInfo.parse(
+    await fetchJson(await api.asApp().requestJira(route`/rest/api/3/serverInfo`), 'serverInfo', '-'),
+  );
+  return info.baseUrl.replace(/\/$/, '');
+}
+
+async function candidatesFor(job: CaptureJob, capturedAt: string): Promise<DecisionCandidate[] | null> {
+  if (job.kind === 'page') {
+    const raw = await fetchJson(
+      await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${job.pageId}?body-format=atlas_doc_format`),
+      'page',
+      job.pageId,
+    );
+    const page = PageBody.safeParse(raw);
+    if (!page.success) return raw === null ? null : invalid('page', job.pageId);
+    let doc: unknown;
+    try {
+      doc = JSON.parse(page.data.body.atlas_doc_format.value);
+    } catch {
+      return invalid('page-adf', job.pageId);
+    }
+    if (!Adf.safeParse(doc).success) return invalid('page-adf', job.pageId);
+    return pageCandidates(doc as AdfNode, {
+      productRef: job.pageId,
+      url: page.data._links.base + page.data._links.webui,
+      authorAccountId: page.data.authorId ?? null,
+      capturedAt,
+      spaceKey: job.spaceKey,
+      projectKey: null,
+    });
+  }
+
+  if (job.kind === 'issue') {
+    const raw = await fetchJson(
+      await api.asApp().requestJira(route`/rest/api/3/issue/${job.issueKey}?fields=description,project`),
+      'issue',
+      job.issueKey,
+    );
+    const issue = IssueBody.safeParse(raw);
+    if (!issue.success) return raw === null ? null : invalid('issue', job.issueKey);
+    if (!issue.data.fields.description) return [];
+    return descriptionCandidates(issue.data.fields.description as AdfNode, {
+      productRef: job.issueKey,
+      url: `${await jiraBaseUrl()}/browse/${job.issueKey}`,
+      authorAccountId: null,
+      capturedAt,
+      spaceKey: null,
+      projectKey: issue.data.fields.project.key,
+    });
+  }
+
+  const raw = await fetchJson(
+    await api.asApp().requestJira(route`/rest/api/3/issue/${job.issueKey}/comment/${job.commentId}`),
+    'comment',
+    job.commentId,
+  );
+  const comment = CommentBody.safeParse(raw);
+  if (!comment.success) return raw === null ? null : invalid('comment', job.commentId);
+  if (comment.data.author?.accountType === 'app') return [];
+  const base = await jiraBaseUrl();
+  return commentCandidates(comment.data.body as AdfNode, {
+    productRef: job.commentId,
+    url: `${base}/browse/${job.issueKey}?focusedCommentId=${job.commentId}`,
+    authorAccountId: comment.data.author?.accountId ?? null,
+    capturedAt,
+    spaceKey: null,
+    projectKey: job.issueKey.split('-')[0] ?? null,
+  });
+}
+
+function invalid(what: string, ref: string): null {
+  log.error('capture.unexpected-body', { what, ref });
+  return null;
+}
 
 export async function captureConsumer(event: AsyncEvent): Promise<void> {
-  const job = Job.safeParse(event.body);
+  const job = CaptureJob.safeParse(event.body);
   if (!job.success) {
     log.error('capture.job.invalid', {});
     return;
   }
   const started = Date.now();
-  const { pageId, spaceKey } = job.data;
-  const res = await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=atlas_doc_format`);
-  if (!res.ok) {
-    // 404 = deleted or not visible to the app: nothing to capture. Other errors are retried by the queue.
-    log.warn('capture.page.fetch-failed', { pageId, status: res.status });
-    if (res.status === 404) return;
-    throw new Error(`page fetch failed: ${res.status}`);
-  }
-  const page = PageBody.safeParse(await res.json());
-  if (!page.success) {
-    log.error('capture.page.unexpected-body', { pageId });
-    return;
-  }
-  const decisions = extractDecisions(JSON.parse(page.data.body.atlas_doc_format.value) as AdfNode);
-  log.info('capture.page.parsed', { pageId, spaceKey, decisions: decisions.length, ms: Date.now() - started });
+  const all = await candidatesFor(job.data, new Date().toISOString());
+  if (all === null) return;
+  const candidates = all.filter((c) => DecisionCandidate.safeParse(c).success);
+  // Persistence lands with the repositories: diffSources(stored, candidates) → create / new version / SOURCE_REMOVED.
+  log.info('capture.candidates', {
+    kind: job.data.kind,
+    candidates: candidates.length,
+    invalid: all.length - candidates.length,
+    sources: candidates.map((c) => ({
+      type: c.source.sourceType,
+      localId: c.source.localId,
+      hash: hashStatement(c.statement).slice(0, 12),
+    })),
+    ms: Date.now() - started,
+  });
 }

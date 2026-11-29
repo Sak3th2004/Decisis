@@ -1,0 +1,103 @@
+{
+  "description": "decision inside a table cell",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "table",
+        "content": [
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableHeader",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Area"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableHeader",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Decision"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableCell",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Regions"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "content": [
+                  {
+                    "type": "decisionList",
+                    "attrs": {
+                      "localId": "list"
+                    },
+                    "content": [
+                      {
+                        "type": "decisionItem",
+                        "attrs": {
+                          "state": "DECIDED",
+                          "localId": "t1"
+                        },
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "Run only in eu-west-1 and eu-central-1."
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "t1",
+        "text": "Run only in eu-west-1 and eu-central-1.",
+        "headingPath": [],
+        "contextIncludes": "Regions"
+      }
+    ],
+    "daci": null
+  }
+}

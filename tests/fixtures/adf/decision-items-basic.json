@@ -1,0 +1,95 @@
+{
+  "description": "3 items, 1 undecided -> 2 candidates",
+  "doc": {
+    "version": 1,
+    "type": "doc",
+    "content": [
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 1
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Payments"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "Decisions"
+          }
+        ]
+      },
+      {
+        "type": "decisionList",
+        "attrs": {
+          "localId": "list"
+        },
+        "content": [
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "a1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "We will not add new endpoints to the legacy SOAP gateway."
+              }
+            ]
+          },
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "UNDECIDED",
+              "localId": "a2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Consider moving to server components."
+              }
+            ]
+          },
+          {
+            "type": "decisionItem",
+            "attrs": {
+              "state": "DECIDED",
+              "localId": "a3"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Billing data stays in PostgreSQL."
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "items": [
+      {
+        "localId": "a1",
+        "text": "We will not add new endpoints to the legacy SOAP gateway.",
+        "headingPath": ["Payments", "Decisions"]
+      },
+      {
+        "localId": "a3",
+        "text": "Billing data stays in PostgreSQL.",
+        "headingPath": ["Payments", "Decisions"]
+      }
+    ],
+    "daci": null
+  }
+}

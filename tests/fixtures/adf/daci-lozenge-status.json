@@ -1,0 +1,1261 @@
+{
+  "description": "Confluence DACI template: status lozenge 'decided', multi-paragraph Outcome row (dev-site shape)",
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "table",
+        "attrs": {
+          "layout": "default",
+          "width": 760.0,
+          "localId": "00000000-0000-0000-0000-000000000010"
+        },
+        "content": [
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "#f4f5f7",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Status",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "status",
+                        "attrs": {
+                          "color": "green",
+                          "style": "bold",
+                          "text": "decided",
+                          "localId": "00000000-0000-0000-0000-000000000001"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "#f4f5f7",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Impact",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "status",
+                        "attrs": {
+                          "color": "red",
+                          "style": "bold",
+                          "text": "High",
+                          "localId": "00000000-0000-0000-0000-000000000002"
+                        }
+                      },
+                      {
+                        "text": "  + it is a one way door decision",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "#f4f5f7",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Driver",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "mention",
+                        "attrs": {
+                          "id": "account-3",
+                          "text": "@Person 3"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "#f4f5f7",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Approver",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "taskList",
+                    "attrs": {
+                      "localId": ""
+                    },
+                    "content": [
+                      {
+                        "type": "taskItem",
+                        "attrs": {
+                          "state": "TODO",
+                          "localId": "00000000-0000-0000-0000-000000000005"
+                        },
+                        "content": [
+                          {
+                            "type": "mention",
+                            "attrs": {
+                              "id": "account-4",
+                              "text": "@Person 4"
+                            }
+                          },
+                          {
+                            "text": "   (Sales)",
+                            "type": "text"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "taskItem",
+                        "attrs": {
+                          "state": "TODO",
+                          "localId": "00000000-0000-0000-0000-000000000007"
+                        },
+                        "content": [
+                          {
+                            "type": "mention",
+                            "attrs": {
+                              "id": "account-6",
+                              "text": "@Person 6"
+                            }
+                          },
+                          {
+                            "text": "   (Marketing)",
+                            "type": "text"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "#f4f5f7",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Contributors",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "mention",
+                        "attrs": {
+                          "id": "account-8",
+                          "text": "@Person 8"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "+ Sales and Marketing Team",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "#f4f5f7",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Informed",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "mention",
+                        "attrs": {
+                          "id": "account-9",
+                          "text": "@Person 9"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "#f4f5f7",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Due date",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "date",
+                        "attrs": {
+                          "timestamp": "1714521600000"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "#f4f5f7",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Outcome",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [363.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Option 3. Virtual Async",
+                        "type": "text"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Quick and effective solution that gives team members what they need to get started",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "emoji",
+            "attrs": {
+              "id": "1f4d8",
+              "text": "\\uD83D\\uDCD8",
+              "shortName": ":blue_book:"
+            }
+          },
+          {
+            "text": " Background",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "In response to their ambitious expansion plans, the organization is actively enhancing its sales and marketing teams to ensure they are well-equipped with comprehensive knowledge of the diverse products and services offered across various markets and regions. As they navigate the complexities of onboarding new starters, the leadership is grappling with the decision of whether to conduct face-to-face enablement sessions or to leverage virtual platforms for training. This challenge is underscored by critical considerations such as the speed of onboarding, the associated costs of in-person gatherings, and the overall quality of the learning experience. Striking the right balance between these factors is essential to foster a knowledgeable and effective team that can thrive in a competitive landscape.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "emoji",
+            "attrs": {
+              "id": "1f4da",
+              "text": "\\uD83D\\uDCDA",
+              "shortName": ":books:"
+            }
+          },
+          {
+            "text": " Relevant data",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "emoji",
+            "attrs": {
+              "id": "1f308",
+              "text": "\\uD83C\\uDF08",
+              "shortName": ":rainbow:"
+            }
+          },
+          {
+            "text": " Options considered",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "attrs": {
+          "layout": "center",
+          "width": 978.0,
+          "localId": "00000000-0000-0000-0000-000000000015"
+        },
+        "content": [
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableHeader",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-background-accent-gray-subtlest, var(--ds-background-accent-gray-subtlest, #F1F2F4))",
+                  "rowspan": 1,
+                  "colwidth": [162.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": " ",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableHeader",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-background-accent-gray-subtlest, var(--ds-background-accent-gray-subtlest, #F1F2F4))",
+                  "rowspan": 1,
+                  "colwidth": [246.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Option 1",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableHeader",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-background-accent-gray-subtlest, var(--ds-background-accent-gray-subtlest, #F1F2F4))",
+                  "rowspan": 1,
+                  "colwidth": [316.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Option 2",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableHeader",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-background-accent-gray-subtlest, var(--ds-background-accent-gray-subtlest, #F1F2F4))",
+                  "rowspan": 1,
+                  "colwidth": [254.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Option 3 ",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "status",
+                        "attrs": {
+                          "color": "green",
+                          "style": "bold",
+                          "text": "recommended",
+                          "localId": "00000000-0000-0000-0000-000000000011"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableHeader",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-background-accent-gray-subtlest, var(--ds-background-accent-gray-subtlest, #F1F2F4))",
+                  "rowspan": 1,
+                  "colwidth": [162.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Description",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [246.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Face To Face Enablement",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "A face-to-face enablement experience involves in-person training sessions that foster direct interaction, collaboration, and immediate feedback among participants, enhancing learning and team cohesion.",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [316.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Virtual Real Time",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "A real-time virtual enablement experience offers live, interactive training sessions conducted online, allowing participants to engage and collaborate in real-time from any location.",
+                        "type": "text"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": " ",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [254.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Virtual Async",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "An asynchronous enablement experience allows participants to engage with training materials at their own pace and convenience, promoting flexibility and self-directed learning.",
+                        "type": "text"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": " ",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableHeader",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-background-accent-gray-subtlest, var(--ds-background-accent-gray-subtlest, #F1F2F4))",
+                  "rowspan": 1,
+                  "colwidth": [162.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Pros and cons",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [246.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "emoji",
+                        "attrs": {
+                          "id": "atlassian-plus",
+                          "text": ":plus:",
+                          "shortName": ":plus:"
+                        }
+                      },
+                      {
+                        "text": " Relationship Building",
+                        "type": "text"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "emoji",
+                        "attrs": {
+                          "id": "atlassian-minus",
+                          "text": ":minus:",
+                          "shortName": ":minus:"
+                        }
+                      },
+                      {
+                        "text": " Travel Disruption",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [316.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "emoji",
+                        "attrs": {
+                          "id": "atlassian-plus",
+                          "text": ":plus:",
+                          "shortName": ":plus:"
+                        }
+                      },
+                      {
+                        "text": " Fast to execute",
+                        "type": "text"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "emoji",
+                        "attrs": {
+                          "id": "atlassian-minus",
+                          "text": ":minus:",
+                          "shortName": ":minus:"
+                        }
+                      },
+                      {
+                        "text": " Relationship bonding more difficult",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [254.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "emoji",
+                        "attrs": {
+                          "id": "atlassian-plus",
+                          "text": ":plus:",
+                          "shortName": ":plus:"
+                        }
+                      },
+                      {
+                        "text": " Flexible and Fast",
+                        "type": "text"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "emoji",
+                        "attrs": {
+                          "id": "atlassian-minus",
+                          "text": ":minus:",
+                          "shortName": ":minus:"
+                        }
+                      },
+                      {
+                        "text": " Lacks shared experience",
+                        "type": "text"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              {
+                "type": "tableHeader",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-background-accent-gray-subtlest, var(--ds-background-accent-gray-subtlest, #F1F2F4))",
+                  "rowspan": 1,
+                  "colwidth": [162.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "text": "Estimated cost",
+                        "type": "text",
+                        "marks": [
+                          {
+                            "type": "strong"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [246.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "status",
+                        "attrs": {
+                          "color": "red",
+                          "style": "bold",
+                          "text": "Large",
+                          "localId": "00000000-0000-0000-0000-000000000012"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [316.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "status",
+                        "attrs": {
+                          "color": "yellow",
+                          "style": "bold",
+                          "text": "Medium",
+                          "localId": "00000000-0000-0000-0000-000000000013"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableCell",
+                "attrs": {
+                  "colspan": 1,
+                  "background": "var(--ds-surface, #FFFFFF)",
+                  "rowspan": 1,
+                  "colwidth": [254.0]
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "status",
+                        "attrs": {
+                          "color": "yellow",
+                          "style": "bold",
+                          "text": "Medium",
+                          "localId": "00000000-0000-0000-0000-000000000014"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "emoji",
+            "attrs": {
+              "id": "2705",
+              "text": "✅",
+              "shortName": ":white_check_mark:"
+            }
+          },
+          {
+            "text": " Action items",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph"
+      },
+      {
+        "type": "taskList",
+        "attrs": {
+          "localId": ""
+        },
+        "content": [
+          {
+            "type": "taskItem",
+            "attrs": {
+              "state": "TODO",
+              "localId": "00000000-0000-0000-0000-000000000016"
+            },
+            "content": [
+              {
+                "text": "Forecast time needed to prepare training content",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "taskItem",
+            "attrs": {
+              "state": "TODO",
+              "localId": "00000000-0000-0000-0000-000000000017"
+            },
+            "content": [
+              {
+                "text": "Communicate approach to the team",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": {
+          "level": 2
+        },
+        "content": [
+          {
+            "type": "emoji",
+            "attrs": {
+              "id": "1f31f",
+              "text": "\\uD83C\\uDF1F",
+              "shortName": ":star2:"
+            }
+          },
+          {
+            "text": " Outcome",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": "This document outlines the decision-making process for training enablement options in sales and marketing teams.",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "type": "bulletList",
+        "content": [
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "The organization is considering face-to-face, virtual real-time, and virtual asynchronous training methods.",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Option 3, Virtual Async, is recommended for its flexibility and efficiency in onboarding.",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "listItem",
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "text": "Key factors include cost, speed of onboarding, and the quality of the learning experience.",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "text": " ",
+            "type": "text"
+          }
+        ]
+      }
+    ],
+    "version": 1
+  },
+  "expected": {
+    "items": [],
+    "daci": {
+      "text": "Option 3. Virtual Async Quick and effective solution that gives team members what they need to get started",
+      "headingPath": []
+    }
+  }
+}
