@@ -146,4 +146,9 @@ export const MIGRATIONS: ReadonlyArray<readonly [name: string, ddl: string]> = [
       PRIMARY KEY (day, purpose, model)
     )`,
   ],
+  [
+    'v011_doc_stats_indexed_version',
+    // decision version the postings were built from: lets the indexer skip duplicate or stale re-index requests
+    'ALTER TABLE doc_stats ADD COLUMN IF NOT EXISTS indexed_version INT NOT NULL DEFAULT 0',
+  ],
 ];
