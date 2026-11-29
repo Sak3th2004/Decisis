@@ -6,3 +6,6 @@ docs
 f42731b0925fe6f80233efc76b0bcbc1
 *.md
 package-lock.json
+.claude
+.opencode
+.agents

@@ -1,2 +1,11 @@
 // Handler entry point: re-exports every function referenced as `index.<name>` in manifest.yml.
-export {};
+export { onConfluencePage } from './handlers/triggers/confluencePage';
+export { onJiraIssue } from './handlers/triggers/jiraIssue';
+export { onJiraComment } from './handlers/triggers/jiraComment';
+export { onLifecycle } from './handlers/triggers/lifecycle';
+export { captureConsumer } from './handlers/consumers/captureConsumer';
+export { guardConsumer } from './handlers/consumers/guardConsumer';
+export { backfillConsumer } from './handlers/consumers/backfillConsumer';
+export { nightly } from './handlers/scheduled/nightly';
+export { actionRouter } from './handlers/actions/router';
+export { uiResolver } from './handlers/resolvers/uiResolvers';

@@ -1,0 +1,288 @@
+app:
+  id: ari:cloud:ecosystem::app/1f66f041-60d5-497b-a713-9423c02fed0e
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512
+  rovo:
+    tag: precdnt
+    description: Team decision memory. Search decisions and check work or proposals against them.
+    keywords:
+      - decisions
+      - adr
+      - compliance
+      - drift
+
+modules:
+  # ---------- capture & guard ----------
+  trigger:
+    - key: confluence-page-trigger
+      function: confluence-page-fn
+      events:
+        - avi:confluence:created:page
+        - avi:confluence:updated:page
+    - key: jira-issue-trigger
+      function: jira-issue-fn
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+    - key: jira-comment-trigger
+      function: jira-comment-fn
+      events:
+        - avi:jira:commented:issue
+      filter:
+        ignoreSelf: true
+    - key: lifecycle-trigger
+      function: lifecycle-fn
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
+  consumer:
+    - key: capture-consumer
+      queue: capture-queue
+      function: capture-consumer-fn
+    - key: guard-consumer
+      queue: guard-queue
+      function: guard-consumer-fn
+    - key: backfill-consumer
+      queue: backfill-queue
+      function: backfill-consumer-fn
+  scheduledTrigger:
+    - key: nightly-reconcile
+      function: nightly-fn
+      interval: day
+  sql:
+    - key: main
+      engine: mysql
+  llm:
+    - key: precedent-llm
+      model:
+        - claude
+
+  # ---------- Rovo ----------
+  rovo:agent:
+    - key: precedent-agent
+      name: Precedent
+      description: Decision memory for your team. Why we decided, what binds new work, and who to ask.
+      icon: resource:icons;precedent.svg
+      prompt: resource:agent-prompts;precedent.md
+      conversationStarters:
+        - What decisions apply to my current work?
+        - Why did we decide this, and were there exceptions?
+        - Does this proposal conflict with any decision?
+      actions:
+        - search-decisions
+        - get-decision
+        - check-proposal
+        - decisions-for-work-item
+        - decision-stakeholders
+        - decision-timeline
+      skills:
+        - decision-compliance-review
+  rovo:skill:
+    - key: decision-compliance-review
+      source:
+        dir: skills/decision-compliance-review
+      dependencies:
+        tools:
+          - search-decisions
+          - check-proposal
+          - get-decision
+          - decisions-for-work-item
+  rovo:mcp:
+    - key: precedent-mcp
+      name: Precedent decisions
+      tools:
+        - search-decisions
+        - get-decision
+        - check-proposal
+        - decisions-for-work-item
+  action:
+    - key: search-decisions
+      name: Search decisions
+      function: action-router-fn
+      actionVerb: GET
+      description: Search the team's recorded decisions by topic, keyword or project. Returns decision ids, statements, status, owner and source links. Accepted decisions are returned by default.
+      inputs:
+        query:
+          title: Query
+          type: string
+          required: true
+          description: Topic or keywords to search for
+        status:
+          title: Status
+          type: string
+          required: false
+          description: ACCEPTED (default), PROPOSED, SUPERSEDED or ALL
+        project:
+          title: Project key
+          type: string
+          required: false
+          description: Limit to decisions scoped to this Jira project
+        limit:
+          title: Limit
+          type: integer
+          required: false
+          description: Maximum number of decisions to return (1-25, default 10)
+    - key: get-decision
+      name: Get decision
+      function: action-router-fn
+      actionVerb: GET
+      description: Read one decision in full, including rationale, alternatives, scope, sources, exceptions granted and any successor decision.
+      inputs:
+        decisionId:
+          title: Decision id
+          type: string
+          required: true
+          description: The decision id, for example DEC-12
+    - key: check-proposal
+      name: Check proposal
+      function: action-router-fn
+      actionVerb: GET
+      description: Compare a described plan, change or proposal with the team's recorded decisions. Returns conflicting and related decisions with quoted evidence. Does not save anything.
+      inputs:
+        text:
+          title: Proposal text
+          type: string
+          required: true
+          description: The plan or change to check, up to 4000 characters
+        project:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project the work belongs to, to include project-scoped decisions
+    - key: decisions-for-work-item
+      name: Decisions for work item
+      function: action-router-fn
+      actionVerb: GET
+      description: List the decisions that apply to a Jira work item, including open conflicts and their resolution state.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: The Jira work item key
+    - key: decision-stakeholders
+      name: Decision stakeholders
+      function: action-router-fn
+      actionVerb: GET
+      description: Find who to ask about a decision - its owner, source page owners and contributors, and their teams.
+      inputs:
+        decisionId:
+          title: Decision id
+          type: string
+          required: true
+          description: The decision id, for example DEC-12
+    - key: decision-timeline
+      name: Decision timeline
+      function: action-router-fn
+      actionVerb: GET
+      description: Show how a decision changed over time, including edits, conflicts raised, exceptions granted and supersession.
+      inputs:
+        decisionId:
+          title: Decision id
+          type: string
+          required: true
+          description: The decision id, for example DEC-12
+
+  # ---------- UI ----------
+  jira:issuePanel:
+    - key: decision-guard-panel
+      resource: issue-panel-ui
+      render: native
+      resolver:
+        function: ui-resolver-fn
+      title: Precedent
+      icon: resource:icons;precedent.svg
+  jira:globalPage:
+    - key: decision-register
+      resource: register-ui
+      resolver:
+        function: ui-resolver-fn
+      title: Decision Register
+  jira:adminPage:
+    - key: precedent-admin
+      resource: admin-ui
+      render: native
+      resolver:
+        function: ui-resolver-fn
+      title: Precedent settings
+  confluence:contentBylineItem:
+    - key: page-decisions-byline
+      resource: byline-ui
+      render: native
+      resolver:
+        function: ui-resolver-fn
+      title: Decisions
+  macro:
+    - key: decision-register-macro
+      resource: register-ui
+      resolver:
+        function: ui-resolver-fn
+      title: Precedent decision register
+      description: Shows the decisions recorded in this space.
+
+  function:
+    - key: confluence-page-fn
+      handler: index.onConfluencePage
+    - key: jira-issue-fn
+      handler: index.onJiraIssue
+    - key: jira-comment-fn
+      handler: index.onJiraComment
+    - key: lifecycle-fn
+      handler: index.onLifecycle
+    - key: capture-consumer-fn
+      handler: index.captureConsumer
+      timeoutSeconds: 900
+    - key: guard-consumer-fn
+      handler: index.guardConsumer
+      timeoutSeconds: 300
+    - key: backfill-consumer-fn
+      handler: index.backfillConsumer
+      timeoutSeconds: 900
+    - key: nightly-fn
+      handler: index.nightly
+    - key: action-router-fn
+      handler: index.actionRouter
+    - key: ui-resolver-fn
+      handler: index.uiResolver
+
+resources:
+  - key: issue-panel-ui
+    path: src/frontend/issuePanel.tsx
+  - key: admin-ui
+    path: src/frontend/admin.tsx
+  - key: byline-ui
+    path: src/frontend/byline.tsx
+  - key: register-ui
+    path: static/register/dist
+  - key: agent-prompts
+    path: prompts/agent
+  - key: icons
+    path: static/icons
+
+permissions:
+  scopes:
+    # Jira: read work items for capture/guard, add comments only when the admin enables it
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    # Confluence: page events, page bodies (v2), CQL backfill
+    - read:confluence-content.summary
+    - read:page:confluence
+    - search:confluence
+    # Forge storage (KVS)
+    - storage:app
+    # actions usable by customer-built Rovo agents
+    - read:chat:rovo
+    # Teamwork Graph (user-context only)
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
+    - read:graph:page:confluence
+    - read:graph:space:confluence
+    - read:graph:issue:jira
+    - read:graph:project:jira
+    - read:graph:goal:atlassian
+    - read:graph:pull-request:external
+    - read:graph:deployment:external
