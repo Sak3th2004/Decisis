@@ -7,7 +7,9 @@ import { log } from '../platform/log';
 import { kvGet, kvSet } from '../platform/kvs';
 import { createBudget, estimateTokens } from './budget';
 import { completeJson as completeJsonWith } from './json';
-import { createModelResolver, type Tier } from './models';
+import { cachedPricing, createModelResolver, type Tier } from './models';
+import { costMicroUsd, createSpendGuard, effectiveCapMicros, FALLBACK_PRICING } from './spend';
+import { DEFAULT_SETTINGS, SETTINGS_KEY, Settings } from '../contracts/settings';
 import { buildEnrichPrompt, ENRICH_MAX_OUTPUT_TOKENS, finalizeEnrichment } from './prompts/enrich';
 
 // Thin Forge LLM adapter. Sampling parameters are not sent: several current models reject `temperature`,
@@ -16,6 +18,21 @@ import { buildEnrichPrompt, ENRICH_MAX_OUTPUT_TOKENS, finalizeEnrichment } from 
 const store = { get: kvGet, set: kvSet };
 export const budget = createBudget(store);
 export const resolveModel = createModelResolver(store, async () => (await list()).models);
+export const spend = createSpendGuard(store, async () =>
+  effectiveCapMicros(
+    process.env.PRECEDENT_AI_CAP_USD,
+    ((await store.get(SETTINGS_KEY, Settings)) ?? DEFAULT_SETTINGS).aiSpendCapUsd,
+  ),
+);
+
+const pricingOf = async (model: string) => (await cachedPricing(store, model)) ?? FALLBACK_PRICING;
+
+/** Worst-case cost of a call before it is made: prompt tokens (~4 chars each) plus the full output cap. */
+async function estimateMicros(tier: Tier, promptChars: number, maxTokens: number): Promise<number> {
+  const model = await resolveModel(tier);
+  const p = model ? await pricingOf(model) : FALLBACK_PRICING;
+  return costMicroUsd(p, Math.ceil(promptChars / 4), maxTokens);
+}
 
 export interface ChatResult {
   model: string;
@@ -35,7 +52,7 @@ async function chatOnce(model: string, system: string, user: string, maxTokens: 
   });
 }
 
-/** One chat round trip. Records usage in llm_usage and the daily budget. Does not check the budget. */
+/** One chat round trip. Records usage, the daily token budget and lifetime spend. Callers must check caps first. */
 export async function chatJson(
   purpose: string,
   tier: Tier,
@@ -61,9 +78,11 @@ export async function chatJson(
   const text = typeof content === 'string' ? content : (content ?? []).map((p) => p.text).join('');
   const inputTokens = res.usage?.input_tokens ?? 0;
   const outputTokens = res.usage?.output_tokens ?? 0;
+  const micros = costMicroUsd(await pricingOf(model), inputTokens, outputTokens);
   await Promise.all([
     recordUsage(purpose, model, inputTokens, outputTokens),
     budget.recordSpend(inputTokens + outputTokens),
+    spend.record(micros),
   ]);
   log.info('llm.chat', { purpose, model, inputTokens, outputTokens, ms: Date.now() - started });
   return { model, text, inputTokens, outputTokens };
@@ -85,13 +104,19 @@ export async function completeJson<T>(
   try {
     return await completeJsonWith(schema, async (repair) => {
       const prompt = repair ? `${user}\n\n${repair}` : user;
-      if (!(await budget.canSpend(estimateTokens(system + prompt, maxTokens)))) return null;
+      if (!(await canAfford(tier, system + prompt, maxTokens))) return null;
       return (await chatJson(purpose, tier, system, prompt, maxTokens)).text;
     });
   } catch (e) {
     log.error('llm.call.failed', { purpose, message: e instanceof Error ? e.message : String(e) });
     return null;
   }
+}
+
+/** Both limits must allow the call: the daily token budget and the lifetime spend cap. */
+export async function canAfford(tier: Tier, prompt: string, maxTokens: number): Promise<boolean> {
+  if (!(await spend.canSpend(await estimateMicros(tier, prompt.length, maxTokens)))) return false;
+  return budget.canSpend(estimateTokens(prompt, maxTokens));
 }
 
 /** Structured, quote-verified enrichment of a captured decision; null means "store it unenriched". */

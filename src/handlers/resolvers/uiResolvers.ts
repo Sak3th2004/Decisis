@@ -3,7 +3,7 @@ import Resolver from '@forge/resolver';
 import { forgeDb } from '../../db/forgeDb';
 import { migrationStatus } from '../../db/migrate';
 import { S } from '../../frontend/strings';
-import { chatJson, usageToday } from '../../intelligence/llm';
+import { canAfford, chatJson, spend, usageToday } from '../../intelligence/llm';
 import { log } from '../../platform/log';
 import { userAri } from '../../twg/client';
 import { twgAsUser } from '../../twg/forge';
@@ -29,24 +29,27 @@ resolver.define('getTeamworkGraphStatus', async ({ context }) => {
 // Admin diagnostics: database schema state and today's AI usage.
 resolver.define('getDiagnostics', async () => {
   try {
-    const [db, usage] = await Promise.all([migrationStatus(), usageToday().catch(() => null)]);
-    return { ok: true, data: { db, usage } };
+    const [db, usage, spent] = await Promise.all([
+      migrationStatus(),
+      usageToday().catch(() => null),
+      spend.status().catch(() => null),
+    ]);
+    return { ok: true, data: { db, usage, spend: spent } };
   } catch (e) {
     log.error('diagnostics.failed', { message: e instanceof Error ? e.message : String(e) });
     return fail('DIAGNOSTICS_FAILED', 'Could not read the database status.');
   }
 });
 
-// Admin "Check AI" button: one tiny JSON round trip on the Haiku tier, usage recorded in llm_usage.
+// Admin "Check AI" button: one tiny JSON round trip on the Haiku tier (about $0.0001), within the spend cap.
 resolver.define('runAiCheck', async () => {
+  const system = 'You are a health check. Reply with exactly one JSON object and nothing else.';
+  const user = 'Return {"status":"ok"}';
   try {
-    const r = await chatJson(
-      'health',
-      'haiku',
-      'You are a health check. Reply with exactly one JSON object and nothing else.',
-      'Return {"status":"ok"}',
-      20,
-    );
+    // Same spend cap and daily budget as every other AI call.
+    if (!(await canAfford('haiku', system + user, 20)))
+      return fail('AI_CAP_REACHED', 'The AI spend cap for this site is reached. Precedent runs in deterministic mode.');
+    const r = await chatJson('health', 'haiku', system, user, 20);
     const parsed = (() => {
       try {
         return JSON.parse(r.text.replace(/```(?:json)?/gi, '').trim()) as { status?: string };

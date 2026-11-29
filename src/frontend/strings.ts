@@ -18,6 +18,8 @@ export const S = {
   dbFailed: 'Could not read the database status.',
   aiUsage: (calls: number, tokens: number) =>
     `AI usage today: ${plural(calls, 'call', 'calls')}, ${plural(tokens, 'token', 'tokens')}.`,
+  aiSpend: (spentUsd: string, capUsd: string) => `AI spend on this site: $${spentUsd} of the $${capUsd} cap.`,
+  aiCapReached: 'AI spend cap reached: Precedent now works in deterministic mode (results are marked unverified).',
   aiCheck: 'Check AI connection',
   aiChecking: 'Checking AI…',
   aiOk: (model: string) => `AI connected (${model}) and returned valid JSON.`,

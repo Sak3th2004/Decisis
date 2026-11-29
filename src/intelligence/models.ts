@@ -7,6 +7,7 @@ export interface ListedModel {
   model: string;
   status: string;
   class: string;
+  pricing?: { inputCreditsPerMillionTokens: number; outputCreditsPerMillionTokens: number };
 }
 
 /** Version numbers embedded in a model id, e.g. "x-haiku-5-5" -> [5, 5], "x-haiku-4-5-20251001" -> [4, 5, 20251001]. */
@@ -36,8 +37,23 @@ const MODELS_KEY = 'llm:models';
 const MODELS_TTL_S = 24 * 60 * 60;
 const CachedModels = z.object({
   at: z.number(),
-  models: z.array(z.object({ model: z.string(), status: z.string(), class: z.string() })),
+  models: z.array(
+    z.object({
+      model: z.string(),
+      status: z.string(),
+      class: z.string(),
+      pricing: z
+        .object({ inputCreditsPerMillionTokens: z.number(), outputCreditsPerMillionTokens: z.number() })
+        .optional(),
+    }),
+  ),
 });
+
+/** Credit rates of a model from the cached `list()` response; null when unknown (callers assume the worst). */
+export async function cachedPricing(store: KvStore, model: string): Promise<ListedModel['pricing'] | null> {
+  const cached = await store.get(MODELS_KEY, CachedModels);
+  return cached?.models.find((m) => m.model === model)?.pricing ?? null;
+}
 
 /**
  * Model resolution with the `list()` response cached in KVS for 24 h. `fresh` bypasses the cache,
@@ -48,7 +64,12 @@ export function createModelResolver(store: KvStore, fetchList: () => Promise<Lis
     const cached = fresh ? null : await store.get(MODELS_KEY, CachedModels);
     // TTL expiry in KVS is lazy (up to 48 h), so the timestamp is checked too.
     if (cached && now() - cached.at < MODELS_TTL_S * 1000) return pickModel(cached.models, tier);
-    const models = (await fetchList()).map((m) => ({ model: m.model, status: m.status, class: m.class }));
+    const models = (await fetchList()).map((m) => ({
+      model: m.model,
+      status: m.status,
+      class: m.class,
+      ...(m.pricing ? { pricing: m.pricing } : {}),
+    }));
     await store.set(MODELS_KEY, { at: now(), models }, MODELS_TTL_S);
     return pickModel(models, tier);
   };
