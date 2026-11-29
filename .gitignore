@@ -1,0 +1,36 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# planning package & agent tooling (kept local, not part of the product)
+docs/
+f42731b0925fe6f80233efc76b0bcbc1/
+.claude/
+.opencode/
+.agents/
+AGENTS.md
+CLAUDE.md
+STANDUP.md
+CHANGELOG.md
+sprints/
+skills-lock.json
+
+# build & deps
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.forge/
+static/*/dist/
+
+# tooling output
+tools/eval/report.json
+tools/eval/report.md
+logs/
+*.log
+
+# editor / OS
+.vscode/
+.idea/
+.DS_Store
