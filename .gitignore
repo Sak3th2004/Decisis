@@ -35,3 +35,4 @@ logs/
 .idea/
 .DS_Store
 /image*.png
+.forge_app_*inspect_stats.json
