@@ -1,10 +1,14 @@
+import api, { getAppContext, route } from '@forge/api';
 import Resolver from '@forge/resolver';
+import { forgeDb } from '../../db/forgeDb';
 import { migrationStatus } from '../../db/migrate';
+import { S } from '../../frontend/strings';
 import { chatJson, usageToday } from '../../intelligence/llm';
 import { log } from '../../platform/log';
 import { userAri } from '../../twg/client';
 import { twgAsUser } from '../../twg/forge';
 import { USER_TEAMS, type TeamNode } from '../../twg/queries';
+import { listDecisions, pageDecisionCount, pageDecisions } from '../../ui-api/decisions';
 
 const resolver = new Resolver();
 const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
@@ -60,4 +64,54 @@ resolver.define('runAiCheck', async () => {
   }
 });
 
+// Display names for owners, as the caller sees them. Failure just leaves names out.
+async function userNames(accountIds: string[]): Promise<Map<string, string>> {
+  const params = new URLSearchParams({ maxResults: String(accountIds.length) });
+  for (const id of accountIds) params.append('accountId', id);
+  const res = await api.asUser().requestJira(route`/rest/api/3/user/bulk?${params}`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) {
+    log.warn('ui.users.failed', { status: res.status });
+    return new Map();
+  }
+  const body = (await res.json()) as { values?: { accountId: string; displayName?: string }[] };
+  return new Map((body.values ?? []).flatMap((u) => (u.displayName ? [[u.accountId, u.displayName] as const] : [])));
+}
+
+// Permission check before showing anything sourced from a page: the caller must be able to read it.
+async function canViewPage(pageId: string): Promise<boolean> {
+  const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok && res.status !== 403 && res.status !== 404) log.warn('ui.page.check', { pageId, status: res.status });
+  return res.ok;
+}
+
+// Site-relative URL of the Jira global page (Register); Confluence and Jira share the site host.
+const registerPath = () => {
+  const { appAri, environmentAri } = getAppContext();
+  return `/jira/apps/${appAri.appId}/${environmentAri.environmentId}`;
+};
+
+resolver.define('listDecisions', ({ payload, context }) => {
+  // the Confluence macro shows the decisions of the space it sits in
+  const space: unknown = context.extension?.space?.key;
+  return listDecisions(forgeDb, payload, userNames, typeof space === 'string' ? space : undefined);
+});
+
+resolver.define('getPageDecisions', ({ payload }) => pageDecisions(forgeDb, payload, canViewPage, registerPath()));
+
 export const uiResolver = resolver.getDefinitions();
+
+/** Byline `dynamicProperties` handler: "N decisions captured" as the byline title. */
+export async function bylineProperties(payload: { extension?: { content?: { id?: unknown } } }) {
+  const pageId = payload?.extension?.content?.id;
+  if (typeof pageId !== 'string' || !/^\d+$/.test(pageId)) return {};
+  try {
+    return { title: S.bylineTitle(await pageDecisionCount(forgeDb, pageId)) };
+  } catch (e) {
+    log.error('ui.byline.failed', { pageId, message: e instanceof Error ? e.message : String(e) });
+    return {};
+  }
+}
