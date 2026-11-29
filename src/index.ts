@@ -10,4 +10,4 @@ export { maintenanceConsumer } from './handlers/consumers/maintenanceConsumer';
 export { nightly } from './handlers/scheduled/nightly';
 export { hourly } from './handlers/scheduled/hourly';
 export { actionRouter } from './handlers/actions/router';
-export { uiResolver } from './handlers/resolvers/uiResolvers';
+export { uiResolver, bylineProperties } from './handlers/resolvers/uiResolvers';

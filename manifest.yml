@@ -221,6 +221,8 @@ modules:
       resolver:
         function: ui-resolver-fn
       title: Decisions
+      dynamicProperties:
+        function: byline-props-fn
   macro:
     - key: decision-register-macro
       resource: register-ui
@@ -258,6 +260,8 @@ modules:
       handler: index.actionRouter
     - key: ui-resolver-fn
       handler: index.uiResolver
+    - key: byline-props-fn
+      handler: index.bylineProperties
 
 resources:
   - key: issue-panel-ui
