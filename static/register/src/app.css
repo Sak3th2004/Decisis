@@ -1,0 +1,170 @@
+/* Atlassian design tokens (injected by view.theme.enable) with light fallbacks. */
+body {
+  background: var(--ds-surface, #ffffff);
+  color: var(--ds-text, #172b4d);
+  font: var(--ds-font-body, normal 400 14px/20px ui-sans-serif, system-ui, sans-serif);
+}
+
+.register {
+  padding: var(--ds-space-300, 24px);
+  max-width: 1200px;
+}
+.register h1 {
+  font: var(--ds-font-heading-large, 653 24px/28px ui-sans-serif, system-ui, sans-serif);
+  margin: 0 0 var(--ds-space-050, 4px);
+}
+.register h2 {
+  font: var(--ds-font-heading-small, 653 16px/20px ui-sans-serif, system-ui, sans-serif);
+  margin: 0 0 var(--ds-space-100, 8px);
+}
+.muted {
+  color: var(--ds-text-subtle, #44546f);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-100, 8px);
+  margin: var(--ds-space-200, 16px) 0;
+}
+.filters input,
+.filters select {
+  min-height: 32px;
+  padding: 0 var(--ds-space-100, 8px);
+  border: var(--ds-border-width, 1px) solid var(--ds-border-input, #8590a2);
+  border-radius: var(--ds-radius-small, 4px);
+  background: var(--ds-background-input, #ffffff);
+  color: var(--ds-text, #172b4d);
+  font: inherit;
+}
+.filters input {
+  flex: 1 1 280px;
+}
+
+button {
+  min-height: 32px;
+  padding: 0 var(--ds-space-150, 12px);
+  border: none;
+  border-radius: var(--ds-radius-small, 4px);
+  background: var(--ds-background-neutral, #091e420f);
+  color: var(--ds-text, #172b4d);
+  font: inherit;
+  font-weight: var(--ds-font-weight-medium, 500);
+  cursor: pointer;
+}
+button:hover {
+  background: var(--ds-background-neutral-hovered, #091e4224);
+}
+button:disabled {
+  background: var(--ds-background-disabled, #091e4208);
+  color: var(--ds-text-disabled, #091e424f);
+  cursor: not-allowed;
+}
+:focus-visible {
+  outline: var(--ds-border-width-focused, 2px) solid var(--ds-border-focused, #388bff);
+  outline-offset: 2px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th {
+  text-align: left;
+  color: var(--ds-text-subtle, #44546f);
+  font-weight: var(--ds-font-weight-semibold, 600);
+  border-bottom: var(--ds-border-width-selected, 2px) solid var(--ds-border, #091e4224);
+}
+th,
+td {
+  padding: var(--ds-space-100, 8px);
+  vertical-align: top;
+}
+td {
+  border-bottom: var(--ds-border-width, 1px) solid var(--ds-border, #091e4224);
+}
+.ref {
+  color: var(--ds-text-subtle, #44546f);
+  font-weight: var(--ds-font-weight-semibold, 600);
+}
+.title {
+  font-weight: var(--ds-font-weight-medium, 500);
+}
+.statement {
+  color: var(--ds-text-subtle, #44546f);
+  max-width: 60ch;
+}
+
+.status {
+  display: inline-block;
+  white-space: nowrap;
+  padding: 0 var(--ds-space-050, 4px);
+  border-radius: var(--ds-radius-small, 3px);
+  font-weight: var(--ds-font-weight-bold, 700);
+  font-size: 12px;
+  line-height: 16px;
+}
+.status-accepted {
+  background: var(--ds-background-success, #dcfff1);
+  color: var(--ds-text-success, #216e4e);
+}
+.status-proposed {
+  background: var(--ds-background-information, #e9f2ff);
+  color: var(--ds-text-information, #0055cc);
+}
+.status-superseded {
+  background: var(--ds-background-discovery, #f3f0ff);
+  color: var(--ds-text-discovery, #5e4db2);
+}
+.status-deprecated {
+  background: var(--ds-background-neutral, #091e420f);
+  color: var(--ds-text-subtle, #44546f);
+}
+.status-rejected {
+  background: var(--ds-background-danger, #ffeceb);
+  color: var(--ds-text-danger, #ae2e24);
+}
+
+.sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+a {
+  color: var(--ds-link, #0c66e4);
+}
+a:visited {
+  color: var(--ds-link-visited, #5e4db2);
+}
+
+.empty,
+.error {
+  margin: var(--ds-space-300, 24px) 0;
+  padding: var(--ds-space-200, 16px);
+  border-radius: var(--ds-radius-medium, 6px);
+  background: var(--ds-background-neutral-subtle, transparent);
+  border: var(--ds-border-width, 1px) solid var(--ds-border, #091e4224);
+}
+.error {
+  background: var(--ds-background-danger, #ffeceb);
+  border-color: var(--ds-border-danger, #e2483d);
+}
+.more {
+  margin-top: var(--ds-space-200, 16px);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
