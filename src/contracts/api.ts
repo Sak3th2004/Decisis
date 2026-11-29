@@ -9,7 +9,9 @@ export type ResolverResult<T> = { ok: true; data: T } | { ok: false; error: z.in
 export const ok = <T>(data: T): ResolverResult<T> => ({ ok: true, data });
 export const err = (code: string, message: string): ResolverResult<never> => ({ ok: false, error: { code, message } });
 
-const IssueKey = z.string().regex(/^[A-Z][A-Z0-9_]{1,9}-\d+$/, 'Work item key must be a project key, a hyphen and a number');
+const IssueKey = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9_]{1,9}-\d+$/, 'Work item key must be a project key, a hyphen and a number');
 const notes = z.array(z.string());
 
 // ---------- Rovo actions / MCP tools (all GET, ≤ 25 items, ≤ 200 KB) ----------
