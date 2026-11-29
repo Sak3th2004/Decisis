@@ -1,0 +1,196 @@
+// Capture persistence: the candidates found in one page / issue description / comment, diffed against what storage
+// holds for that product ref, become new decisions, new versions or SOURCE_REMOVED events. Nothing is deleted.
+// Storage, enrichment and the clock are injected so this runs against the in-memory Db in tests.
+import type { CaptureJob, DecisionCandidate, EnrichedDecision, Scope, SourceType } from '../contracts';
+import type { Db } from '../db/db';
+import { DecisionsRepo, type DecisionRow } from '../db/decisions';
+import { EventsRepo } from '../db/events';
+import { PredicatesRepo } from '../db/predicates';
+import { SourcesRepo } from '../db/sources';
+import { log } from '../platform/log';
+import { indexDecision } from '../retrieval/indexer';
+import { oneLine } from './adf/decisions';
+import { diffSources, type StoredSource } from './diff';
+
+export type Enrich = (c: DecisionCandidate) => Promise<EnrichedDecision | null>;
+
+export interface CaptureTarget {
+  productRef: string;
+  sourceTypes: SourceType[];
+}
+
+export interface CaptureSummary {
+  created: number;
+  attached: number;
+  edited: number;
+  unchanged: number;
+  removed: number;
+  enriched: number;
+}
+
+/** Which stored sources a job's candidates replace: every source type that job kind can produce for its ref. */
+export function captureTarget(job: CaptureJob): CaptureTarget {
+  if (job.kind === 'page')
+    return { productRef: job.pageId, sourceTypes: ['CONFLUENCE_DECISION_ITEM', 'CONFLUENCE_DACI'] };
+  if (job.kind === 'issue') return { productRef: job.issueKey, sourceTypes: ['JIRA_DESCRIPTION'] };
+  return { productRef: job.commentId, sourceTypes: ['JIRA_COMMENT'] };
+}
+
+/** Queue concurrency key: one capture at a time per product ref, so duplicate deliveries never race. */
+export const captureConcurrencyKey = (job: CaptureJob): string =>
+  `capture-${job.kind}-${captureTarget(job).productRef}`;
+
+const TITLE_MAX = 80;
+
+/** Deterministic title until enrichment provides one: the statement, cut at a word boundary. */
+export function titleFromStatement(statement: string): string {
+  const s = oneLine(statement);
+  if (s.length <= TITLE_MAX) return s;
+  const cut = s.slice(0, TITLE_MAX - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space >= TITLE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+const baseScope = (c: DecisionCandidate): Scope => ({
+  projects: c.projectKey ? [c.projectKey] : [],
+  spaces: c.spaceKey ? [c.spaceKey] : [],
+  components: [],
+  labels: [],
+  global: false,
+});
+
+const norm = (s: string) => oneLine(s).toLowerCase();
+
+export async function persistCapture(
+  db: Db,
+  enrich: Enrich,
+  target: CaptureTarget,
+  candidates: readonly DecisionCandidate[],
+  now: () => Date = () => new Date(),
+): Promise<CaptureSummary> {
+  const decisions = new DecisionsRepo(db);
+  const sources = new SourcesRepo(db);
+  const predicates = new PredicatesRepo(db);
+  const events = new EventsRepo(db);
+  const sum: CaptureSummary = { created: 0, attached: 0, edited: 0, unchanged: 0, removed: 0, enriched: 0 };
+
+  const stored = await sources.listByProductRef(target.productRef, target.sourceTypes);
+  const rows = new Map((await decisions.getByIds([...new Set(stored.map((s) => s.decisionId))])).map((d) => [d.id, d]));
+  const state: StoredSource[] = stored.flatMap((s) => {
+    const d = rows.get(s.decisionId);
+    return d ? [{ sourceType: s.sourceType, localId: s.localId, contentHash: d.contentHash, decisionId: d.id }] : [];
+  });
+  const diff = diffSources(
+    state,
+    candidates.filter(
+      (c) => c.source.productRef === target.productRef && target.sourceTypes.includes(c.source.sourceType),
+    ),
+  );
+  sum.unchanged = diff.unchanged.length;
+
+  /** Enrich (null = store unenriched), write predicates, then index the resulting version. */
+  const enrichAndIndex = async (d: DecisionRow, c: DecisionCandidate, edited: boolean) => {
+    const e = await enrich(c).catch((err: unknown) => {
+      log.warn('capture.enrich.failed', { ref: d.ref, message: err instanceof Error ? err.message : String(err) });
+      return null;
+    });
+    if (e) {
+      await predicates.replaceForDecision(d.id, e.predicates);
+      await decisions.updateVersioned(
+        d.id,
+        d.version,
+        {
+          title: e.title,
+          rationale: e.rationale,
+          alternatives: e.alternatives,
+          scope: e.scope,
+          ownerAccountId: e.ownerHint ?? d.ownerAccountId,
+        },
+        { type: 'ENRICHED', actorAccountId: null, payload: { predicates: e.predicates.length } },
+        now(),
+      );
+      sum.enriched++;
+    } else if (edited) {
+      // Unenriched edit: keep only the predicates whose quote still appears in the new source text.
+      const text = norm(`${c.statement}\n${c.source.excerpt}`);
+      const old = await predicates.listByDecision(d.id);
+      const kept = old.filter((p) => text.includes(norm(p.quote)));
+      if (kept.length !== old.length) await predicates.replaceForDecision(d.id, kept);
+    }
+    await indexDecision(db, d.id);
+  };
+
+  for (const { candidate: c, contentHash } of diff.created) {
+    // The same statement captured elsewhere (another page, a DACI outcome repeated as an item) is one decision.
+    const existing = await decisions.findByHash(contentHash);
+    const d =
+      existing ??
+      (await decisions.create(
+        {
+          title: titleFromStatement(c.statement),
+          statement: c.statement,
+          rationale: null,
+          alternatives: [],
+          status: 'ACCEPTED',
+          scope: baseScope(c),
+          ownerAccountId: c.source.authorAccountId,
+          decidedAt: null,
+          confidence: c.confidence,
+          contentHash,
+        },
+        null,
+        now(),
+      ));
+    const { source } = await sources.upsert(d.id, c.source);
+    if (source.decisionId !== d.id) log.warn('capture.source.taken', { ref: d.ref, type: c.source.sourceType });
+    if (existing) {
+      sum.attached++;
+      continue;
+    }
+    sum.created++;
+    await enrichAndIndex(d, c, false);
+  }
+
+  for (const { candidate: c, previous, contentHash } of diff.edited) {
+    const d = rows.get(previous.decisionId)!;
+    const retitle = d.title === titleFromStatement(d.statement); // never enriched: keep the title in step
+    const next = await decisions.updateVersioned(
+      d.id,
+      d.version,
+      { statement: c.statement, contentHash, ...(retitle ? { title: titleFromStatement(c.statement) } : {}) },
+      {
+        type: 'EDITED',
+        actorAccountId: null,
+        payload: {
+          sourceType: c.source.sourceType,
+          productRef: c.source.productRef,
+          localId: c.source.localId,
+          previousHash: previous.contentHash,
+        },
+      },
+      now(),
+    );
+    await sources.upsert(d.id, c.source);
+    sum.edited++;
+    await enrichAndIndex(next, c, true);
+  }
+
+  for (const r of diff.removed) {
+    const same = (p: Record<string, unknown>) =>
+      p.sourceType === r.sourceType && p.productRef === target.productRef && (p.localId ?? null) === r.localId;
+    // shortcut: one SOURCE_REMOVED per source ever; a restored item keeps the flag until a "restored" event type exists.
+    const seen = await events.listByDecision(r.decisionId, { types: ['SOURCE_REMOVED'], limit: 500 });
+    if (seen.some((e) => same(e.payload))) continue;
+    await events.append(
+      {
+        decisionId: r.decisionId,
+        type: 'SOURCE_REMOVED',
+        actorAccountId: null,
+        payload: { sourceType: r.sourceType, productRef: target.productRef, localId: r.localId },
+      },
+      now(),
+    );
+    sum.removed++;
+  }
+  return sum;
+}
