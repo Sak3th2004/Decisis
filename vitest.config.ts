@@ -15,6 +15,8 @@ export default defineConfig({
         'src/platform/**',
         'src/db/**',
         'src/twg/**',
+        'src/actions/**',
+        'src/ui-api/**',
       ],
       // thin Forge adapters are exercised on the dev site, not in unit tests
       exclude: ['src/intelligence/llm.ts', 'src/db/migrate.ts', 'src/db/schema.ts', 'src/twg/forge.ts'],

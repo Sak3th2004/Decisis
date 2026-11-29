@@ -11,7 +11,9 @@ type Manifest = {
 };
 // Read export names from the entry file's text: importing it would load Forge SDKs that need the Forge runtime.
 const exported = new Set(
-  [...readFileSync(resolve(__dirname, '../../src/index.ts'), 'utf8').matchAll(/export \{ (\w+) \}/g)].map((m) => m[1]),
+  [...readFileSync(resolve(__dirname, '../../src/index.ts'), 'utf8').matchAll(/export \{([^}]+)\}/g)].flatMap((m) =>
+    (m[1] ?? '').split(',').map((n) => n.trim()),
+  ),
 );
 const manifest = parse(readFileSync(resolve(__dirname, '../../manifest.yml'), 'utf8')) as Manifest;
 
