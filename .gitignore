@@ -34,3 +34,4 @@ logs/
 .vscode/
 .idea/
 .DS_Store
+/image*.png
