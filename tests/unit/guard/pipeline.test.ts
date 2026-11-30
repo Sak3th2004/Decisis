@@ -237,6 +237,23 @@ describe('runGuard: precedents', () => {
     expect(precedents[0]).toMatchObject({ by: 'acc-1', note: expect.stringContaining('Temporary') });
     expect(precedents[0]!.similarity).toBeGreaterThan(precedents[1]!.similarity);
   });
+
+  it("never cites a work item's own exception as its precedent", async () => {
+    await decision(BROKERS);
+    const deps = { db, adjudicate: null };
+    await runGuard(deps, { issueKey: ISSUE, text: VIOLATING }, { mode: 'persist' });
+    const [row] = await db.query<{ id: string }>('SELECT id FROM conflicts WHERE issue_key = ?', [ISSUE]);
+    await applyResolution(db, {
+      conflictId: row!.id,
+      action: 'ACK',
+      note: 'Approved one-off for this ticket',
+      actorAccountId: 'a',
+    });
+    const again = await runGuard(deps, { issueKey: ISSUE, text: VIOLATING }, { mode: 'dryRun' });
+    expect(again.findings[0]!.precedents ?? []).toEqual([]);
+    const other = await runGuard(deps, { issueKey: null, text: VIOLATING }, { mode: 'dryRun' });
+    expect(other.findings[0]!.precedents!.map((p) => p.issueKey)).toEqual([ISSUE]);
+  });
 });
 
 describe('fuseVerdict', () => {

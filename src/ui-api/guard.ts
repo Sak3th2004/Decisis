@@ -21,7 +21,12 @@ export interface GuardDeps {
   /** Validated state transition + timeline event. May throw (an error `code` of ILLEGAL_TRANSITION, STATE_CONFLICT or NOT_FOUND is shown as such). */
   applyResolution(db: Db, cmd: ResolutionCommand): Promise<unknown>;
   /** Past exceptions to a decision, most similar first. `decisionId` is the decision's internal id (uuid). */
-  findPrecedents(db: Db, decisionId: string, workItemText: string): Promise<PrecedentEntry[]>;
+  findPrecedents(
+    db: Db,
+    decisionId: string,
+    workItemText: string,
+    excludeIssueKey?: string | null,
+  ): Promise<PrecedentEntry[]>;
   enqueueGuard(issueKey: string, reason: 'recheck'): Promise<unknown>;
 }
 
@@ -89,7 +94,7 @@ export async function getIssueGuard(
       if (!d || !(await env.canSeeDecision(d.id))) return null;
       const open = r.verdict === 'CONFLICT' && OPEN_STATES.has(r.state);
       const precedents = open
-        ? await guard.findPrecedents(db, d.id, issue.text).catch((e: unknown) => {
+        ? await guard.findPrecedents(db, d.id, issue.text, issueKey).catch((e: unknown) => {
             log.warn('ui.guard.precedents.failed', { ref: d.ref, message: message(e) });
             return [];
           })

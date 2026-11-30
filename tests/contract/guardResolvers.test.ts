@@ -180,9 +180,9 @@ describe('getIssueGuard', () => {
       expect.objectContaining({ state: 'ACKNOWLEDGED', resolutionNote: 'Approved by the architecture board' }),
     ]);
     expect(r.data.checking).toBe(false);
-    // precedents are looked up for open conflicts only, with the work item text
+    // precedents are looked up for open conflicts only, with the work item text, excluding the item itself
     expect(guard.findPrecedents).toHaveBeenCalledTimes(1);
-    expect(guard.findPrecedents).toHaveBeenCalledWith(db, binding.id, view().text);
+    expect(guard.findPrecedents).toHaveBeenCalledWith(db, binding.id, view().text, KEY);
   });
 
   it('never shows a conflict whose decision sources the caller cannot view', async () => {

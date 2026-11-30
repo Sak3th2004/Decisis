@@ -218,7 +218,9 @@ export async function runGuard(deps: GuardDeps, input: GuardInput, opts: GuardOp
     }
 
     const precedents =
-      fused.verdict === 'CONFLICT' || fused.verdict === 'RELATED' ? await findPrecedents(deps.db, d.id, text) : [];
+      fused.verdict === 'CONFLICT' || fused.verdict === 'RELATED'
+        ? await findPrecedents(deps.db, d.id, text, input.issueKey)
+        : [];
     result.findings.push({
       decisionId: d.ref,
       title: d.title,
