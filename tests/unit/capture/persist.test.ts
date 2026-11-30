@@ -16,6 +16,9 @@ import { SourcesRepo } from '../../../src/db/sources';
 import { searchDecisions } from '../../../src/retrieval/search';
 import { createFakeDb, type FakeDb } from '../../fakes/sqliteDb';
 
+// the capture path reaches the contradiction radar; keep the Forge LLM runtime out of unit tests
+vi.mock('../../../src/guard/adjudicator', () => ({ getAdjudicator: () => null, getBackgroundAdjudicator: () => null }));
+
 const meta: SourceMeta = {
   productRef: '7001',
   url: 'https://example.test/wiki/spaces/PAY/pages/7001/Gateway',
@@ -203,6 +206,18 @@ describe('persistCapture', () => {
     const again = await persistCapture(db, noEnrich, target, cands);
     expect(again).toMatchObject({ created: 0, unchanged: 1 });
     expect((await decisions.getBySeq(1))?.statement).toBe('we will cache tenant config for 5 min');
+  });
+
+  it('runs the contradiction radar after each created or edited decision, not for unchanged ones', async () => {
+    const radar = vi.fn(async () => {});
+    const run = (text: string) =>
+      persistCapture(db, noEnrich, PAGE, pageCandidates(page(item('a1', text)), meta), undefined, radar);
+    await run(SOAP);
+    const d = (await decisions.getBySeq(1))!;
+    expect(radar).toHaveBeenCalledWith(db, d.id);
+    await run(`${SOAP} Not even for reporting.`);
+    await run(`${SOAP} Not even for reporting.`);
+    expect(radar).toHaveBeenCalledTimes(2);
   });
 
   it('ignores candidates for another ref or source type', async () => {

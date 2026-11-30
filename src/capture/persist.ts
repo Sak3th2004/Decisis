@@ -7,12 +7,15 @@ import { DecisionsRepo, type DecisionRow } from '../db/decisions';
 import { EventsRepo } from '../db/events';
 import { PredicatesRepo } from '../db/predicates';
 import { SourcesRepo } from '../db/sources';
+import { checkContradictions } from '../guard/radar';
 import { log } from '../platform/log';
 import { indexDecision } from '../retrieval/indexer';
 import { oneLine } from './adf/decisions';
 import { diffSources, type StoredSource } from './diff';
 
 export type Enrich = (c: DecisionCandidate) => Promise<EnrichedDecision | null>;
+/** Runs after a decision is created or edited; must not throw. */
+export type Radar = (db: Db, decisionId: string) => Promise<void>;
 
 export interface CaptureTarget {
   productRef: string;
@@ -67,6 +70,7 @@ export async function persistCapture(
   target: CaptureTarget,
   candidates: readonly DecisionCandidate[],
   now: () => Date = () => new Date(),
+  radar: Radar = checkContradictions,
 ): Promise<CaptureSummary> {
   const decisions = new DecisionsRepo(db);
   const sources = new SourcesRepo(db);
@@ -118,6 +122,7 @@ export async function persistCapture(
       if (kept.length !== old.length) await predicates.replaceForDecision(d.id, kept);
     }
     await indexDecision(db, d.id);
+    await radar(db, d.id);
   };
 
   for (const { candidate: c, contentHash } of diff.created) {

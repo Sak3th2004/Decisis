@@ -3,6 +3,8 @@
 import type { ConflictState, EventType, ResolutionAction, ResolutionCommand } from '../contracts';
 import { ConflictsRepo, type ConflictRow } from '../db/conflicts';
 import { DbError, type Db } from '../db/db';
+import { refreshHealth } from '../domain/health';
+import { log } from '../platform/log';
 
 /** Legal next states per state. */
 export const TRANSITIONS: Readonly<Record<ConflictState, readonly ConflictState[]>> = {
@@ -67,6 +69,10 @@ export async function applyResolution(
       { state: to, resolvedBy: cmd.actorAccountId, resolutionNote: note || null },
       event,
       now,
+    );
+    // derived value: a failed refresh is fixed by the nightly recompute and must not fail the resolution
+    await refreshHealth(db, conflict.decisionId, now).catch((e: unknown) =>
+      log.warn('health.refresh.failed', { message: e instanceof Error ? e.message : String(e) }),
     );
     return { ok: true, conflict };
   } catch (e) {

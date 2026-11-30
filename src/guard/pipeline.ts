@@ -233,7 +233,7 @@ export async function runGuard(deps: GuardDeps, input: GuardInput, opts: GuardOp
 }
 
 /** One adjudication within what is left of the run's budget; any failure means deterministic mode. */
-async function adjudicateWithin(
+export async function adjudicateWithin(
   adjudicate: Adjudicator | null,
   record: DecisionRecord,
   issueKey: string | null,
