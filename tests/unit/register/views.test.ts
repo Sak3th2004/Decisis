@@ -295,11 +295,10 @@ describe('Decision detail', () => {
     expect(out).toContain('Never use SOAP');
     expect(out).toContain(esc(S.detail.unavailable([S.detail.blockName.contradictions])));
     expect(out).toContain(S.detail.contradictions);
-    expect(out).toContain('Payments');
+    expect(out).toContain(S.detail.graphView);
+    expect(out).toContain(S.detail.listView);
     expect(out).toContain('partial');
     expect(out).toContain(S.detail.impactTruncated);
-    expect(out).toContain(S.detail.impactTypes.team);
-    expect(out).not.toContain('Root itself');
     expect(out).toContain('>PAY</span>');
   });
 
