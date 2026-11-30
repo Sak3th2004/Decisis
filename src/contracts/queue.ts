@@ -16,7 +16,10 @@ export const BackfillJob = z.object({
   cursor: z.string().nullable(),
   startedAt: z.string(),
 });
-export const MaintenanceJob = z.object({ kind: z.literal('migrate') });
+export const MaintenanceJob = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('migrate') }),
+  z.object({ kind: z.literal('purge') }),
+]);
 
 export type CaptureJob = z.infer<typeof CaptureJob>;
 export type GuardJob = z.infer<typeof GuardJob>;
