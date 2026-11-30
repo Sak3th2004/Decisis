@@ -5,6 +5,7 @@ import type { DecisionStatus, GuardJob } from '../contracts';
 import { ConflictsRepo } from '../db/conflicts';
 import { DbError, type Db } from '../db/db';
 import { DecisionsRepo, type DecisionRow } from '../db/decisions';
+import { SourcesRepo } from '../db/sources';
 import { log } from '../platform/log';
 
 /** Legal status changes. SUPERSEDED is reached only through supersede(), which needs a successor. */
@@ -39,14 +40,24 @@ export const fail = (code: LifecycleErrorCode, message: string): LifecycleError 
  * check (a product call as the user) runs only when the cheap checks fail.
  */
 export async function mayManage(
-  d: { ownerAccountId: string | null; sources: readonly { authorAccountId: string | null }[] },
+  d: { ownerAccountId: string | null; originalAuthorAccountId: string | null },
   accountId: string,
   isAdmin: () => Promise<boolean>,
 ): Promise<boolean> {
   if (!accountId) return false;
   if (d.ownerAccountId === accountId) return true;
-  if (d.sources.some((s) => s.authorAccountId === accountId)) return true;
+  // Only the ORIGINAL source's author: restating a decision in a later comment attaches another source to it, and
+  // that must not let anyone who can comment on a work item deprecate or supersede the team's decision.
+  if (d.originalAuthorAccountId === accountId) return true;
   return isAdmin().catch(() => false);
+}
+
+/** Who may manage `d`: its owner and the author of its first source (source ids are insert-time ordered). */
+export async function managers(
+  db: Db,
+  d: { id: string; ownerAccountId: string | null },
+): Promise<{ ownerAccountId: string | null; originalAuthorAccountId: string | null }> {
+  return { ownerAccountId: d.ownerAccountId, originalAuthorAccountId: await new SourcesRepo(db).originalAuthor(d.id) };
 }
 
 const cleanNote = (note: string | undefined) => note?.trim().slice(0, NOTE_MAX) || null;

@@ -9,7 +9,7 @@ import type { Db } from '../db/db';
 import { DecisionsRepo } from '../db/decisions';
 import { EventsRepo, type EventRow } from '../db/events';
 import { SourcesRepo } from '../db/sources';
-import { allowedTransitions, mayManage } from '../domain/decisionLifecycle';
+import { allowedTransitions, managers, mayManage } from '../domain/decisionLifecycle';
 import type { HealthBreakdown } from '../domain/health';
 import type { ContradictionView } from '../guard/radar';
 import { log } from '../platform/log';
@@ -76,7 +76,8 @@ export async function decisionDetail(db: Db, raw: unknown, env: DetailEnv): Prom
     const successorVisible = successor ? await canSeeDecision(db, visibility, successor.id) : false;
     const { manager } = env;
     const canManage =
-      typeof manager?.accountId === 'string' && (await mayManage(record, manager.accountId, manager.isAdmin));
+      typeof manager?.accountId === 'string' &&
+      (await mayManage(await managers(db, record), manager.accountId, manager.isAdmin));
 
     const unavailable: DecisionDetail['unavailable'] = [];
     const [health, contradictions] = await Promise.all([

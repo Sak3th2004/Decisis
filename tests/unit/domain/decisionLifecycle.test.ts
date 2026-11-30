@@ -252,10 +252,10 @@ describe('supersede', () => {
 
 // ---------------------------------------------------------------------------------------------------------------
 describe('mayManage', () => {
-  const d = { ownerAccountId: OWNER, sources: [{ authorAccountId: null }, { authorAccountId: AUTHOR }] };
+  const d = { ownerAccountId: OWNER, originalAuthorAccountId: AUTHOR };
   it.each([
     ['owner', OWNER, false, true],
-    ['source author', AUTHOR, false, true],
+    ['original source author', AUTHOR, false, true],
     ['Jira administrator', ADMIN, true, true],
     ['anyone else', OTHER, false, false],
     ['no account', '', true, false],
@@ -294,6 +294,18 @@ describe('Register lifecycle resolvers', () => {
     const r = await changeDecisionStatus(db, { decisionRef: d.ref.toLowerCase(), to: 'ACCEPTED' }, account, mk());
     if (allowed) expect(r).toEqual({ ok: true, data: { ref: d.ref, status: 'ACCEPTED', version: d.version + 1 } });
     else expect(!r.ok && r.error.code).toBe('NOT_ALLOWED');
+  });
+
+  it('restating a decision in a later source gives its author no rights over it', async () => {
+    const d = await decision('ACCEPTED');
+    // a later comment repeating the decision is attached as a second source of the same decision
+    await new SourcesRepo(db).upsert(d.id, source(String(++pages), OTHER));
+    const r = await changeDecisionStatus(db, { decisionRef: d.ref, to: 'DEPRECATED' }, OTHER, env());
+    expect(!r.ok && r.error.code).toBe('NOT_ALLOWED');
+    expect((await reload(d)).status).toBe('ACCEPTED');
+    // the original author keeps the right
+    const ok = await changeDecisionStatus(db, { decisionRef: d.ref, to: 'DEPRECATED' }, AUTHOR, env());
+    expect(ok.ok).toBe(true);
   });
 
   it('a decision the caller cannot view is NOT_FOUND, even for its owner', async () => {

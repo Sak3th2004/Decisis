@@ -8,6 +8,7 @@ import { DecisionsRepo } from '../db/decisions';
 import {
   NOTE_MAX,
   changeStatus,
+  managers,
   mayManage,
   supersede,
   type EnqueueGuard,
@@ -57,7 +58,7 @@ export async function changeDecisionStatus(
   try {
     const d = await visible(db, env.visibility, decisionRef);
     if (!d) return notFound(decisionRef);
-    if (!(await mayManage(d, accountId, env.isAdmin))) return notAllowed();
+    if (!(await mayManage(await managers(db, d), accountId, env.isAdmin))) return notAllowed();
     const r = await changeStatus(db, { decisionId: d.id, to, actorAccountId: accountId, note });
     if (!r.ok) return asErr(r);
     log.info('lifecycle.status', { from: d.status, to });
@@ -84,7 +85,7 @@ export async function supersedeDecision(
     const next = await visible(db, env.visibility, successorRef);
     if (!next) return notFound(successorRef);
     // rights on the decision being replaced; the successor only has to be visible
-    if (!(await mayManage(old, accountId, env.isAdmin))) return notAllowed();
+    if (!(await mayManage(await managers(db, old), accountId, env.isAdmin))) return notAllowed();
     const r = await supersede(
       db,
       { oldId: old.id, successorId: next.id, actorAccountId: accountId, note },
