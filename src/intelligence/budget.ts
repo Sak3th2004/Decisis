@@ -5,6 +5,9 @@ import type { KvStore } from './models';
 
 // Daily LLM token budget per installation, in KVS `budget:<yyyy-mm-dd>` (UTC). A new UTC day is a new key,
 // so the budget resets on its own. When a call is refused, `budget:exhausted:<day>` drives the admin banner.
+// This is a rate smoother, not the money guarantee: the hard bound on spend is the lifetime cap in spend.ts,
+// which reserves atomically in SQL before every call. A day that slips past its token budget under
+// concurrency still cannot spend past that cap.
 
 const KEEP_S = 2 * 24 * 60 * 60;
 export const utcDay = (d: Date): string => d.toISOString().slice(0, 10);
@@ -30,8 +33,8 @@ export function createBudget(store: KvStore, now: () => Date = () => new Date())
       return false;
     },
 
-    // shortcut: read-modify-write is not atomic, so concurrent consumers can under-count a little;
-    // llm_usage in SQL is the exact ledger. Upgrade to a KVS transaction if overshoot is observed.
+    // shortcut: read-modify-write, so concurrent consumers can under-count today's tokens a little (bounded
+    // by the spend cap above; llm_usage in SQL is the exact ledger). Move to SQL if a daily limit must be exact.
     async recordSpend(tokens: number): Promise<void> {
       const day = utcDay(now());
       await store.set(budgetKey(day), (await used(day)) + Math.max(0, tokens), KEEP_S);

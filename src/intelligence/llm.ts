@@ -3,6 +3,7 @@ import { sql } from '@forge/sql';
 import type { z } from 'zod';
 import type { DecisionCandidate } from '../contracts/decision';
 import { EnrichedDecision } from '../contracts/llm';
+import { forgeDb } from '../db/forgeDb';
 import { log } from '../platform/log';
 import { kvGet, kvSet } from '../platform/kvs';
 import { createBudget, estimateTokens } from './budget';
@@ -18,7 +19,7 @@ import { buildEnrichPrompt, ENRICH_MAX_OUTPUT_TOKENS, finalizeEnrichment } from 
 const store = { get: kvGet, set: kvSet };
 export const budget = createBudget(store);
 export const resolveModel = createModelResolver(store, async () => (await list()).models);
-export const spend = createSpendGuard(store, async () =>
+export const spend = createSpendGuard(forgeDb, store, async () =>
   effectiveCapMicros(
     process.env.PRECEDENT_AI_CAP_USD,
     ((await store.get(SETTINGS_KEY, Settings)) ?? DEFAULT_SETTINGS).aiSpendCapUsd,
@@ -28,8 +29,7 @@ export const spend = createSpendGuard(store, async () =>
 const pricingOf = async (model: string) => (await cachedPricing(store, model)) ?? FALLBACK_PRICING;
 
 /** Worst-case cost of a call before it is made: prompt tokens (~4 chars each) plus the full output cap. */
-async function estimateMicros(tier: Tier, promptChars: number, maxTokens: number): Promise<number> {
-  const model = await resolveModel(tier);
+async function estimateMicros(model: string | null, promptChars: number, maxTokens: number): Promise<number> {
   const p = model ? await pricingOf(model) : FALLBACK_PRICING;
   return costMicroUsd(p, Math.ceil(promptChars / 4), maxTokens);
 }
@@ -52,40 +52,67 @@ async function chatOnce(model: string, system: string, user: string, maxTokens: 
   });
 }
 
-/** One chat round trip. Records usage, the daily token budget and lifetime spend. Callers must check caps first. */
+/**
+ * One chat round trip within both limits: checks the daily token budget, atomically reserves the worst-case
+ * cost against the lifetime cap, then settles the actual cost (or releases the reservation if the call fails).
+ * Returns null when either limit refuses the call.
+ */
+async function chatWithinCaps(
+  purpose: string,
+  tier: Tier,
+  system: string,
+  user: string,
+  maxTokens: number,
+  background: boolean,
+): Promise<ChatResult | null> {
+  let model = await resolveModel(tier);
+  if (!model) throw new Error(`no active ${tier} model`);
+  if (!(await budget.canSpend(estimateTokens(system + user, maxTokens)))) return null;
+  const estimate = await estimateMicros(model, system.length + user.length, maxTokens);
+  const reserved = await spend.reserve(estimate, background ? BACKGROUND_SHARE : 1);
+  if (reserved === null) return null;
+  let actualMicros = 0;
+  try {
+    const started = Date.now();
+    let res;
+    try {
+      res = await chatOnce(model, system, user, maxTokens);
+    } catch (e) {
+      // The cached model may have been retired since it was listed: re-list and retry once on a different model.
+      const next = await resolveModel(tier, true);
+      if (!next || next === model) throw e;
+      log.warn('llm.model.replaced', { purpose, from: model, to: next });
+      model = next;
+      res = await chatOnce(model, system, user, maxTokens);
+    }
+    const content = res.choices[0]?.message.content;
+    const text = typeof content === 'string' ? content : (content ?? []).map((p) => p.text).join('');
+    const inputTokens = res.usage?.input_tokens ?? 0;
+    const outputTokens = res.usage?.output_tokens ?? 0;
+    actualMicros = costMicroUsd(await pricingOf(model), inputTokens, outputTokens);
+    await Promise.all([
+      recordUsage(purpose, model, inputTokens, outputTokens),
+      budget.recordSpend(inputTokens + outputTokens),
+    ]);
+    log.info('llm.chat', { purpose, model, inputTokens, outputTokens, ms: Date.now() - started });
+    return { model, text, inputTokens, outputTokens };
+  } finally {
+    await spend.settle(reserved, actualMicros);
+  }
+}
+
+/** One chat round trip under both limits; throws when they refuse it (pre-check with canAfford for a clean message). */
 export async function chatJson(
   purpose: string,
   tier: Tier,
   system: string,
   user: string,
   maxTokens: number,
+  opts: { background?: boolean } = {},
 ): Promise<ChatResult> {
-  let model = await resolveModel(tier);
-  if (!model) throw new Error(`no active ${tier} model`);
-  const started = Date.now();
-  let res;
-  try {
-    res = await chatOnce(model, system, user, maxTokens);
-  } catch (e) {
-    // The cached model may have been retired since it was listed: re-list and retry once on a different model.
-    const next = await resolveModel(tier, true);
-    if (!next || next === model) throw e;
-    log.warn('llm.model.replaced', { purpose, from: model, to: next });
-    model = next;
-    res = await chatOnce(model, system, user, maxTokens);
-  }
-  const content = res.choices[0]?.message.content;
-  const text = typeof content === 'string' ? content : (content ?? []).map((p) => p.text).join('');
-  const inputTokens = res.usage?.input_tokens ?? 0;
-  const outputTokens = res.usage?.output_tokens ?? 0;
-  const micros = costMicroUsd(await pricingOf(model), inputTokens, outputTokens);
-  await Promise.all([
-    recordUsage(purpose, model, inputTokens, outputTokens),
-    budget.recordSpend(inputTokens + outputTokens),
-    spend.record(micros),
-  ]);
-  log.info('llm.chat', { purpose, model, inputTokens, outputTokens, ms: Date.now() - started });
-  return { model, text, inputTokens, outputTokens };
+  const r = await chatWithinCaps(purpose, tier, system, user, maxTokens, opts.background === true);
+  if (!r) throw new Error('AI spend cap or daily token budget reached');
+  return r;
 }
 
 /**
@@ -105,8 +132,8 @@ export async function completeJson<T>(
   try {
     return await completeJsonWith(schema, async (repair) => {
       const prompt = repair ? `${user}\n\n${repair}` : user;
-      if (!(await canAfford(tier, system + prompt, maxTokens, opts.background))) return null;
-      return (await chatJson(purpose, tier, system, prompt, maxTokens)).text;
+      const r = await chatWithinCaps(purpose, tier, system, prompt, maxTokens, opts.background === true);
+      return r?.text ?? null;
     });
   } catch (e) {
     log.error('llm.call.failed', { purpose, message: e instanceof Error ? e.message : String(e) });
@@ -114,10 +141,11 @@ export async function completeJson<T>(
   }
 }
 
-/** Both limits must allow the call: the daily token budget and the lifetime spend cap. */
+/** Read-only pre-check of both limits (no reservation); chatJson enforces them atomically. */
 export async function canAfford(tier: Tier, prompt: string, maxTokens: number, background = false): Promise<boolean> {
   const share = background ? BACKGROUND_SHARE : 1;
-  if (!(await spend.canSpend(await estimateMicros(tier, prompt.length, maxTokens), share))) return false;
+  if (!(await spend.canSpend(await estimateMicros(await resolveModel(tier), prompt.length, maxTokens), share)))
+    return false;
   return budget.canSpend(estimateTokens(prompt, maxTokens));
 }
 
