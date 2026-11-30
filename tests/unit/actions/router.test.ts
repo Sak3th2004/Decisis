@@ -13,6 +13,7 @@ import {
   type DecisionSource,
 } from '../../../src/contracts';
 import type { Db } from '../../../src/db/db';
+import { ConflictsRepo } from '../../../src/db/conflicts';
 import { DecisionsRepo } from '../../../src/db/decisions';
 import { EventsRepo } from '../../../src/db/events';
 import { SourcesRepo } from '../../../src/db/sources';
@@ -45,7 +46,15 @@ const fakeTwg = (replies: TwgReplies) => {
   return () => createTwg(request, async () => {});
 };
 
-const deps = (over: Partial<RouterDeps> = {}): RouterDeps => ({ db, probe, twg: fakeTwg({}), ...over });
+const workItems = new Map<string, { text: string; project: string | null; labels: string[] }>();
+const deps = (over: Partial<RouterDeps> = {}): RouterDeps => ({
+  db,
+  probe,
+  twg: fakeTwg({}),
+  adjudicate: null,
+  readIssue: async (key) => workItems.get(key) ?? null,
+  ...over,
+});
 const call = (moduleKey: string, inputs: Record<string, unknown>, d: RouterDeps = deps()) =>
   routeAction({ ...inputs, context: { moduleKey, cloudId: CLOUD } }, d) as Promise<Record<string, unknown>>;
 
@@ -82,6 +91,7 @@ async function seed(statement: string, sources: DecisionSource[], over: Paramete
 
 beforeEach(() => {
   db = createFakeDb();
+  workItems.clear();
   visible = new Set(['page:100', 'issue:PAY-1']);
   probed = [];
   twgCalls.length = 0;
@@ -441,19 +451,83 @@ describe('decision-stakeholders', () => {
 });
 
 describe('check-proposal and decisions-for-work-item', () => {
-  it('validate input, then answer NOT_AVAILABLE without findings', async () => {
-    expect(await call('check-proposal', { text: 'Add a SOAP endpoint' })).toEqual({
-      error: { code: 'NOT_AVAILABLE', message: expect.stringMatching(/search-decisions/) },
+  const SOAP = 'We will not add new endpoints to the legacy SOAP gateway; all new APIs go through the REST gateway.';
+
+  it('answers CLEAR when no recorded decision applies', async () => {
+    expect(await call('check-proposal', { text: 'Update the footer copyright year' })).toMatchObject({
+      verdict: 'CLEAR',
+      findings: [],
+      verified: true,
     });
     expect(await call('check-proposal', { text: 'x'.repeat(4001) })).toMatchObject({
       error: { code: 'INVALID_INPUT' },
     });
+  });
+
+  it('finds a decision the proposal touches, marked unverified without the AI comparison', async () => {
+    await seed(SOAP, [page('100')]);
+    const r = await call('check-proposal', { text: 'Add an invoice export endpoint to the legacy SOAP gateway' });
+    expect(r.verdict).not.toBe('CLEAR');
+    expect(r.findings).toEqual([
+      expect.objectContaining({ decisionId: expect.stringMatching(/^DEC-\d+$/), verified: false }),
+    ]);
+    expect(r.notes).toEqual(expect.arrayContaining([expect.stringMatching(/unverified/)]));
+  });
+
+  it('never returns a finding whose sources the caller cannot view', async () => {
+    await seed(SOAP, [page('900')]);
+    const r = await call('check-proposal', { text: 'Add an invoice export endpoint to the legacy SOAP gateway' });
+    expect(r).toMatchObject({ verdict: 'CLEAR', findings: [] });
+    expect(r.notes).toEqual(expect.arrayContaining([expect.stringMatching(/cannot view/)]));
+  });
+
+  it('reads the work item as the caller and reports NOT_FOUND when it is hidden or missing', async () => {
     expect(await call('decisions-for-work-item', { issueKey: 'pay-12' })).toMatchObject({
-      error: { code: 'NOT_AVAILABLE' },
+      error: { code: 'NOT_FOUND' },
     });
     expect(await call('decisions-for-work-item', { issueKey: 'not a key' })).toMatchObject({
       error: { code: 'INVALID_INPUT' },
     });
-    expect(probed).toEqual([]);
+  });
+
+  it('lists open conflicts already raised on the work item, hiding ones the caller cannot view', async () => {
+    const seen = await seed(SOAP, [page('100')]);
+    const hidden = await seed('Billing data stays in PostgreSQL.', [page('900')]);
+    workItems.set('PAY-12', { text: 'Footer copy change', project: 'PAY', labels: [] });
+    const evaluation = (decisionId: string) => ({
+      decisionId,
+      decisionVersion: 1,
+      issueKey: 'PAY-12',
+      issueTextHash: 'a'.repeat(64),
+      verdict: 'CONFLICT' as const,
+      confidence: 0.9,
+      verified: true,
+      decisionQuote: 'We will not add new endpoints',
+      workItemQuote: 'Add an invoice export endpoint',
+      explanation: 'Adds an endpoint to the frozen gateway.',
+    });
+    await new ConflictsRepo(db).upsertEvaluation(evaluation(seen.id));
+    await new ConflictsRepo(db).upsertEvaluation(evaluation(hidden.id));
+    const r = await call('decisions-for-work-item', { issueKey: 'PAY-12' });
+    expect(r.openConflicts).toEqual([
+      expect.objectContaining({
+        decisionId: seen.ref,
+        state: 'OPEN',
+        verified: true,
+        url: expect.stringContaining('/pages/100'),
+      }),
+    ]);
+  });
+
+  it('returns findings for a visible work item', async () => {
+    await seed(SOAP, [page('100')]);
+    workItems.set('PAY-12', {
+      text: 'Add an invoice export endpoint to the legacy SOAP gateway',
+      project: 'PAY',
+      labels: [],
+    });
+    const r = await call('decisions-for-work-item', { issueKey: 'PAY-12' });
+    expect(r).toMatchObject({ issueKey: 'PAY-12', openConflicts: [] });
+    expect((r.findings as unknown[]).length).toBe(1);
   });
 });

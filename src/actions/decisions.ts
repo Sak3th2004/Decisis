@@ -1,5 +1,6 @@
 // Read-only decision actions: search-decisions, get-decision, decision-timeline. Pure: storage, visibility
 // and Teamwork Graph arrive through ActionContext, so tests run without Forge.
+import type { Adjudicator } from '../contracts';
 import {
   DecisionStatus,
   DecisionRef,
@@ -27,6 +28,16 @@ export interface ActionContext {
   twg: () => ReturnType<typeof createTwg>;
   /** site id from the action payload context, when present */
   cloudId: string | null;
+  /** LLM adjudicator for guard dry runs; null = deterministic mode */
+  adjudicate: Adjudicator | null;
+  /** The work item as the calling user sees it; null when missing or not visible to them. */
+  readIssue: (issueKey: string) => Promise<IssueText | null>;
+}
+
+export interface IssueText {
+  text: string;
+  project: string | null;
+  labels: string[];
 }
 
 const SEARCH_POOL = 50; // over-fetch so hidden decisions do not empty the page
