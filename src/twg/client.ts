@@ -82,3 +82,7 @@ type Connection<N> = {
 };
 
 export const userAri = (accountId: string) => `ari:cloud:identity::user/${accountId}`;
+/** Confluence page ARI: ari:cloud:confluence:{siteId}:page/{pageId} (Teamwork Graph "Understanding ARIs"). */
+export const pageAri = (cloudId: string, pageId: string) => `ari:cloud:confluence:${cloudId}:page/${pageId}`;
+/** Jira work item ARI from the numeric issue id: ari:cloud:jira:{siteId}:issue/{issueId} (same page). */
+export const issueAri = (cloudId: string, issueId: string) => `ari:cloud:jira:${cloudId}:issue/${issueId}`;

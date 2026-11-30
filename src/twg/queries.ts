@@ -25,3 +25,53 @@ export const PAGE_CONTRIBUTORS = usersOf('confluencePageContributors', 'id');
 export const TEAM_MEMBERS = usersOf('atlassianTeamMembers', 'teamAri');
 
 export type UserNode = { __typename: string; id?: string; accountId?: string; name?: string | null };
+
+// Field names from the Teamwork Graph object-type reference (JiraWorkItem, AtlassianGoal, ExternalPullRequest,
+// ExternalDeployment); arguments from the curated-query reference.
+/** Open and closed Jira work items assigned to a user; `userId` is a user ARI. */
+export const USER_WORK_ITEMS = `query OP($userId: ID!, $first: Int, $after: String) {
+  atlassianUserAssignedJiraWorkItems(userId: $userId, first: $first, after: $after) {
+    edges { node { __typename ... on JiraWorkItem { id key summary webUrl status { statusCategory { key } } } } }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+export type WorkItemNode = {
+  __typename: string;
+  id?: string;
+  key?: string | null;
+  summary?: string | null;
+  webUrl?: string | null;
+  status?: { statusCategory?: { key?: string | null } | null } | null;
+};
+
+const fromWorkItem = (field: string, fragment: string) => `query OP($id: ID!, $first: Int, $after: String) {
+  ${field}(id: $id, first: $first, after: $after) {
+    edges { node { __typename ${fragment} } }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+/** Goals a work item contributes to; `id` is the work item ARI. */
+export const WORK_ITEM_GOALS = fromWorkItem('jiraWorkItemGoals', '... on AtlassianGoal { id name url }');
+/** Pull requests linked to a work item; `id` is the work item ARI. */
+export const WORK_ITEM_PULL_REQUESTS = fromWorkItem(
+  'jiraWorkItemLinkedExternalPullRequests',
+  '... on ExternalPullRequest { id displayName url status }',
+);
+/** Deployments linked to a work item; `id` is the work item ARI. */
+export const WORK_ITEM_DEPLOYMENTS = fromWorkItem(
+  'jiraWorkItemLinkedExternalDeployments',
+  '... on ExternalDeployment { id displayName url state }',
+);
+
+/** Any of the goal / pull request / deployment nodes above. */
+export type LinkedNode = {
+  __typename: string;
+  id?: string;
+  name?: string | null;
+  displayName?: string | null;
+  url?: string | null;
+  status?: string | null;
+  state?: string | null;
+};
