@@ -7,7 +7,7 @@ import { forgeDb } from '../../db/forgeDb';
 import { twgAsUser } from '../../twg/forge';
 
 /** Can the invoking user view this page / work item / comment? Asked as the user, so product permissions apply. */
-const probe: Probe = async (t) => {
+export const probe: Probe = async (t) => {
   const user = api.asUser();
   const request =
     t.kind === 'page'
