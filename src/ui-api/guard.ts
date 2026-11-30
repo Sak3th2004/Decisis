@@ -1,5 +1,6 @@
 // Resolver logic for the Jira issue panel (Decision Guard). The guard pipeline's effects and every Forge call are
 // injected, so this runs against the in-memory database in tests (only the pure text hash is imported).
+import { applicability, sharedStems } from '../guard/applies';
 import {
   IssueKeyInput,
   ResolveConflictInput,
@@ -122,6 +123,13 @@ export async function getIssueGuard(
         : [];
       return {
         id: r.id,
+        // a Jira key is <project>-<number>: its project is everything before the last hyphen
+        applies: applicability(
+          d.scope,
+          { project: issueKey.includes('-') ? issueKey.slice(0, issueKey.lastIndexOf('-')) : null },
+          issue.text,
+          sharedStems(issue.text, d),
+        ),
         decision: {
           ref: d.ref,
           title: d.title,

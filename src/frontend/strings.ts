@@ -1,4 +1,18 @@
+import type { Applicability } from '../contracts';
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** One line explaining why a decision applies to the work (scope reason, then the matched words). */
+export function describeApplies(a: Applicability): string {
+  const why = {
+    GLOBAL: 'Applies everywhere',
+    PROJECT: `Applies to project ${a.project ?? ''}`.trim(),
+    LABEL: `Applies to label ${a.labels.join(', ')}`,
+    SPACE_WIDE: `Written in space ${a.spaces.join(', ')}; names no project, so it guards every project`,
+    UNSCOPED: 'Names no scope, so it guards all work',
+  }[a.reason];
+  return a.matchedTerms.length ? `${why} · matched on: ${a.matchedTerms.join(', ')}` : why;
+}
 
 export const S = {
   appName: 'Precedent',

@@ -29,7 +29,7 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 import type { ResolutionAction, ResolverResult } from '../contracts';
 import type { GuardItem, IssueGuard, RecordedDecision } from '../ui-api/types';
-import { S } from './strings';
+import { S, describeApplies } from './strings';
 
 const POLL_MS = 5_000;
 const POLL_WINDOW_MS = 120_000;
@@ -100,6 +100,7 @@ function ConflictCard({ item, onAction }: { item: GuardItem; onAction: (d: Dialo
           <Quote label={S.decisionSays(d.ref)} text={item.decisionQuote} />
         </Inline>
         {item.explanation ? <Text>{item.explanation}</Text> : null}
+        {item.applies ? <Text color="color.text.subtle">{describeApplies(item.applies)}</Text> : null}
         <Inline space="space.200" alignBlock="center" shouldWrap>
           {d.ownerAccountId ? (
             <Inline space="space.050" alignBlock="center">

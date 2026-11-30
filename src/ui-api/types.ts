@@ -2,6 +2,7 @@
 // Type-only imports keep this file free of server code so the Custom UI bundle can import it.
 import type {
   Alternative,
+  Applicability,
   ConflictState,
   DecisionStatus,
   EventType,
@@ -254,6 +255,8 @@ export interface PageDecisions {
 export interface GuardItem {
   /** conflict row id, used for resolveConflict */
   id: string;
+  /** why the decision applies to this work item */
+  applies?: Applicability;
   decision: {
     ref: string;
     title: string;
