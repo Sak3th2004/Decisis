@@ -217,6 +217,29 @@ describe('SourcesRepo', () => {
     expect(await repo.listByProductRef('98304', [])).toEqual([]);
     await expect(repo.upsert(d.id, source({ excerpt: 'x'.repeat(2001) }))).rejects.toThrow();
   });
+
+  it('freshness stamps and a resumable sweep over distinct product refs', async () => {
+    const repo = new SourcesRepo(db);
+    const d = await decisions.create(newDecision(), null);
+    const { source: s } = await repo.upsert(d.id, source());
+    await repo.upsert(d.id, source({ localId: 'second' }));
+    await repo.upsert(d.id, source({ productRef: '98305' }));
+    await repo.upsert(d.id, source({ sourceType: 'JIRA_COMMENT', productRef: '10042', localId: null }));
+    expect((await repo.freshness([d.id])).every((f) => f.contextHash === null && f.refreshedAt === null)).toBe(true);
+    await repo.setContextHash(s.id, sha256('context'));
+    await repo.setRefreshedAt(s.id, new Date('2026-11-29T10:00:00Z'));
+    expect((await repo.freshness([d.id])).find((f) => f.id === s.id)).toEqual({
+      id: s.id,
+      decisionId: d.id,
+      contextHash: sha256('context'),
+      refreshedAt: '2026-11-29T10:00:00.000Z',
+    });
+    const pages = ['CONFLUENCE_DECISION_ITEM', 'CONFLUENCE_DACI'] as const;
+    expect(await repo.listProductRefs(pages, null, 10)).toEqual(['98304', '98305']);
+    expect(await repo.listProductRefs(pages, null, 1)).toEqual(['98304']);
+    expect(await repo.listProductRefs(pages, '98304', 10)).toEqual(['98305']);
+    expect(await repo.listProductRefs([], null, 10)).toEqual([]);
+  });
 });
 
 describe('PredicatesRepo', () => {

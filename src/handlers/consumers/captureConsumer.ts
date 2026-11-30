@@ -14,6 +14,7 @@ import { captureSpaceAllowed, getSettings } from '../../platform/settings';
 const Adf = z.object({ type: z.literal('doc'), content: z.array(z.object({ type: z.string() }).loose()) }).loose();
 
 const PageBody = z.object({
+  status: z.string().nullish(),
   authorId: z.string().nullish(),
   body: z.object({ atlas_doc_format: z.object({ value: z.string() }) }),
   _links: z.object({ base: z.string().url(), webui: z.string() }),
@@ -26,6 +27,8 @@ const CommentBody = z.object({
   author: z.object({ accountId: z.string(), accountType: z.string().optional() }).optional(),
 });
 const ServerInfo = z.object({ baseUrl: z.string().url() });
+
+const GONE_STATUSES = new Set(['trashed', 'deleted']);
 
 /** JSON body, or null when the item is gone / not visible to the app (404). Other failures throw so the queue retries. */
 async function fetchJson(res: APIResponse, what: string, ref: string): Promise<unknown> {
@@ -42,6 +45,21 @@ async function jiraBaseUrl(): Promise<string> {
   return info.baseUrl.replace(/\/$/, '');
 }
 
+/** True only when the page is authoritatively gone: 404 (deleted, or no longer visible to the app) or trashed. */
+export async function pageGone(pageId: string): Promise<boolean> {
+  const raw = await fetchJson(await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}`), 'page', pageId);
+  if (raw === null) return true;
+  const status = z.object({ status: z.string().nullish() }).safeParse(raw);
+  return status.success && GONE_STATUSES.has(status.data.status ?? '');
+}
+
+/** Records SOURCE_REMOVED (once per source) for everything a job's product ref held. Never deletes. */
+export const removeSources = (job: CaptureJob) => persistCapture(forgeDb, async () => null, captureTarget(job), []);
+
+/**
+ * Candidates of one product ref; [] when the item is gone (404 or trashed), so persistCapture flags its sources as
+ * removed; null when the body is unusable (nothing is changed).
+ */
 async function candidatesFor(job: CaptureJob, capturedAt: string): Promise<DecisionCandidate[] | null> {
   if (job.kind === 'page') {
     const raw = await fetchJson(
@@ -49,8 +67,10 @@ async function candidatesFor(job: CaptureJob, capturedAt: string): Promise<Decis
       'page',
       job.pageId,
     );
+    if (raw === null) return [];
     const page = PageBody.safeParse(raw);
-    if (!page.success) return raw === null ? null : invalid('page', job.pageId);
+    if (!page.success) return invalid('page', job.pageId);
+    if (GONE_STATUSES.has(page.data.status ?? '')) return [];
     let doc: unknown;
     try {
       doc = JSON.parse(page.data.body.atlas_doc_format.value);
@@ -74,8 +94,9 @@ async function candidatesFor(job: CaptureJob, capturedAt: string): Promise<Decis
       'issue',
       job.issueKey,
     );
+    if (raw === null) return [];
     const issue = IssueBody.safeParse(raw);
-    if (!issue.success) return raw === null ? null : invalid('issue', job.issueKey);
+    if (!issue.success) return invalid('issue', job.issueKey);
     if (!issue.data.fields.description) return [];
     return descriptionCandidates(issue.data.fields.description as AdfNode, {
       productRef: job.issueKey,
@@ -92,8 +113,9 @@ async function candidatesFor(job: CaptureJob, capturedAt: string): Promise<Decis
     'comment',
     job.commentId,
   );
+  if (raw === null) return [];
   const comment = CommentBody.safeParse(raw);
-  if (!comment.success) return raw === null ? null : invalid('comment', job.commentId);
+  if (!comment.success) return invalid('comment', job.commentId);
   if (comment.data.author?.accountType === 'app') return [];
   const base = await jiraBaseUrl();
   return commentCandidates(comment.data.body as AdfNode, {
