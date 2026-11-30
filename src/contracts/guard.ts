@@ -7,6 +7,18 @@ export const ConflictState = z.enum(['OPEN', 'ACKNOWLEDGED', 'SUPERSEDING', 'DIS
 export const ResolutionAction = z.enum(['ACK', 'SUPERSEDE', 'DISMISS', 'RESOLVE']);
 
 /** One decision checked against one piece of work (issue or proposal text). */
+/** Why a decision applies to the work: scope reason plus the work item's words that matched it. */
+export const Applicability = z.object({
+  /** GLOBAL: applies everywhere; PROJECT: names this project; LABEL: shares a label; SPACE_WIDE: written for a
+   *  Confluence space and names no project, so it guards all projects; UNSCOPED: names no scope at all */
+  reason: z.enum(['GLOBAL', 'PROJECT', 'LABEL', 'SPACE_WIDE', 'UNSCOPED']),
+  project: z.string().nullable(),
+  spaces: z.array(z.string()),
+  labels: z.array(z.string()),
+  matchedTerms: z.array(z.string()).max(8),
+});
+export type Applicability = z.infer<typeof Applicability>;
+
 export const Finding = z.object({
   decisionId: DecisionRef,
   title: z.string(),
@@ -18,6 +30,7 @@ export const Finding = z.object({
   workItemQuote: z.string(),
   explanation: z.string(),
   url: z.string(),
+  applies: Applicability.optional(),
 });
 
 export const Conflict = Finding.extend({

@@ -1,5 +1,6 @@
 // Guard pipeline (architecture §5.2): retrieval → predicate tension → fused prefilter → adjudication (or the
 // deterministic fallback) → verdict fusion → persist. Pure core: storage and the adjudicator are injected.
+import { applicability } from './applies';
 import { createHash } from 'node:crypto';
 import type { AdjudicationResult, Adjudicator, DecisionRecord, FindingWithPrecedents, Verdict } from '../contracts';
 import { ConflictsRepo, type ConflictRow } from '../db/conflicts';
@@ -270,6 +271,7 @@ export async function runGuard(deps: GuardDeps, input: GuardInput, opts: GuardOp
       title: d.title,
       ...fused,
       url,
+      applies: applicability(d.scope, { project: input.project ?? null, labels: input.labels ?? [] }, text, c.matched),
       ...(precedents.length ? { precedents } : {}),
     });
   }
@@ -277,7 +279,15 @@ export async function runGuard(deps: GuardDeps, input: GuardInput, opts: GuardOp
   return result;
 }
 
-type Candidate = { decision: DecisionRow; bm25Norm: number; ev: PredicateEvaluation; pre: number; recheck: boolean };
+type Candidate = {
+  decision: DecisionRow;
+  bm25Norm: number;
+  ev: PredicateEvaluation;
+  pre: number;
+  recheck: boolean;
+  /** search stems that matched (none for a re-check loaded outside retrieval) */
+  matched: string[];
+};
 type Judged = { version: number; conflict: boolean; clear: boolean };
 
 /**
@@ -308,19 +318,22 @@ async function findCandidates(
   const extra = missing.length
     ? (await new DecisionsRepo(db).getByIds(missing)).filter((d) => d.status === 'ACCEPTED')
     : [];
-  const pool = [...(top > 0 ? hits : []), ...extra.map((decision) => ({ decision, score: 0 }))];
+  const pool = [
+    ...(top > 0 ? hits : []),
+    ...extra.map((decision) => ({ decision, score: 0, matchedTerms: [] as string[] })),
+  ];
   if (pool.length === 0) return [];
 
   const predicates = await new PredicatesRepo(db).listByDecisions(pool.map((h) => h.decision.id));
   const scored = pool
-    .map(({ decision, score }) => {
+    .map(({ decision, score, matchedTerms }) => {
       const bm25Norm = top > 0 ? score / top : 0;
       const ev = checkDecision(
         { statement: decision.statement, predicates: predicates.filter((p) => p.decisionId === decision.id) },
         text,
       );
       const pre = t.weights.bm25 * bm25Norm + t.weights.predicate * ev.tension;
-      return { decision, bm25Norm, ev, pre, recheck: recheck.has(decision.id) };
+      return { decision, bm25Norm, ev, pre, recheck: recheck.has(decision.id), matched: matchedTerms };
     })
     .sort((a, b) => b.pre - a.pre);
   const candidates = [

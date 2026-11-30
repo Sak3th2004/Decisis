@@ -84,6 +84,9 @@ describe('runGuard: deterministic mode', () => {
       workItemQuote: 'Introduce RabbitMQ for notification fan-out',
       url: expect.stringContaining('/wiki/pages/'),
     });
+    // every finding explains why it applies: scope reason and the work item's own matched words
+    expect(r.findings[0]!.applies).toMatchObject({ reason: expect.any(String), project: null });
+    expect(r.findings[0]!.applies!.matchedTerms.length).toBeGreaterThan(0);
     expect(r.stats).toMatchObject({ retrieved: 1, candidates: 1, deterministic: 1, adjudicated: 0 });
     expect(r.raised).toEqual([expect.objectContaining({ ref: d.ref, ownerAccountId: 'acc-owner' })]);
     expect(await new LinksRepo(db).listByTarget('JIRA_ISSUE', ISSUE)).toEqual([
