@@ -43,6 +43,8 @@ export interface JiraAccess {
 
 export interface PanelEnv {
   registerPath: string;
+  /** Can the caller view at least one source of this decision? Hidden decisions are never shown. */
+  canSeeDecision: (decisionId: string) => Promise<boolean>;
   aiLimited: () => Promise<boolean>;
   now?: () => Date;
 }
@@ -83,7 +85,8 @@ export async function getIssueGuard(
 
     const toItem = async (r: ConflictRow): Promise<GuardItem | null> => {
       const d = decisions.get(r.decisionId);
-      if (!d) return null;
+      // a restricted source page must not leak its decision quote through the issue panel
+      if (!d || !(await env.canSeeDecision(d.id))) return null;
       const open = r.verdict === 'CONFLICT' && OPEN_STATES.has(r.state);
       const precedents = open
         ? await guard.findPrecedents(db, d.id, issue.text).catch((e: unknown) => {

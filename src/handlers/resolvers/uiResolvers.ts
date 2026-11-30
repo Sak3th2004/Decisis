@@ -10,6 +10,9 @@ import { userAri } from '../../twg/client';
 import { twgAsUser } from '../../twg/forge';
 import { USER_TEAMS, type TeamNode } from '../../twg/queries';
 import { listDecisions, pageDecisionCount, pageDecisions } from '../../ui-api/decisions';
+import { createVisibility } from '../../actions/visibility';
+import { SourcesRepo } from '../../db/sources';
+import { probe } from '../actions/router';
 import { getIssueGuard, recheckIssue, resolveConflict, type IssueView, type JiraAccess } from '../../ui-api/guard';
 import { recordDecision } from '../../ui-api/record';
 import { guardDeps } from './guardWiring';
@@ -146,8 +149,20 @@ const jira: JiraAccess = {
 };
 const aiLimited = async () => (await spend.status()).exhausted || (await budget.isExhausted());
 
+// Per-invocation visibility cache: one probe per source, asked as the caller.
+const canSeeDecision = () => {
+  const visibility = createVisibility(probe);
+  const sources = new SourcesRepo(forgeDb);
+  return async (decisionId: string) =>
+    (await visibility.visibleSources(await sources.listByDecisions([decisionId]))).length > 0;
+};
+
 resolver.define('getIssueGuard', ({ payload }) =>
-  getIssueGuard(forgeDb, payload, guardDeps, jira, { registerPath: registerPath(), aiLimited }),
+  getIssueGuard(forgeDb, payload, guardDeps, jira, {
+    registerPath: registerPath(),
+    aiLimited,
+    canSeeDecision: canSeeDecision(),
+  }),
 );
 resolver.define('resolveConflict', ({ payload, context }) =>
   resolveConflict(forgeDb, payload, context.accountId, guardDeps, jira),

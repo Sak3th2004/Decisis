@@ -73,7 +73,12 @@ const guardWith = (over: Partial<GuardDeps> = {}): GuardDeps => ({
   enqueueGuard: vi.fn(async () => undefined),
   ...over,
 });
-const env = (aiLimited = false) => ({ registerPath: REGISTER, aiLimited: async () => aiLimited, now: () => NOW });
+const env = (aiLimited = false, canSee = true) => ({
+  registerPath: REGISTER,
+  aiLimited: async () => aiLimited,
+  canSeeDecision: async () => canSee,
+  now: () => NOW,
+});
 
 const evaluation = (d: DecisionRow, over: Partial<NewEvaluation> = {}): NewEvaluation => ({
   decisionId: d.id,
@@ -178,6 +183,13 @@ describe('getIssueGuard', () => {
     // precedents are looked up for open conflicts only, with the work item text
     expect(guard.findPrecedents).toHaveBeenCalledTimes(1);
     expect(guard.findPrecedents).toHaveBeenCalledWith(db, binding.id, view().text);
+  });
+
+  it('never shows a conflict whose decision sources the caller cannot view', async () => {
+    const secret = await decisions.create(newDecision({ title: 'Restricted' }), null);
+    await conflicts.upsertEvaluation(evaluation(secret), at(1));
+    const r = await getIssueGuard(db, { issueKey: KEY }, guardWith(), jiraWith(), env(false, false));
+    expect(r).toMatchObject({ ok: true, data: { conflicts: [], resolved: [], related: [] } });
   });
 
   it('degrades when the precedent lookup fails and reports other failures without details', async () => {
