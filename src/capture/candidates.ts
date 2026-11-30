@@ -1,6 +1,7 @@
 // Pure builders: ADF from a Confluence page, Jira description or Jira comment → contract DecisionCandidates.
 // No Forge imports; the capture consumer supplies the fetched document and source metadata.
 import { createHash } from 'node:crypto';
+import { ENRICHMENT_VERSION } from '../intelligence/prompts/enrich';
 import type { DecisionCandidate, SourceType } from '../contracts';
 import { CONTEXT_MAX, extractDaci, extractDecisionItems, oneLine, toPlainText, type AdfNode } from './adf/decisions';
 
@@ -28,8 +29,9 @@ export function hashStatement(text: string): string {
 }
 
 /** Hash of what enrichment reads besides the statement (heading path + surrounding text): drives re-enrichment. */
+// Includes the enrichment version, so a better enrichment output re-enriches stored decisions once (throttled).
 export const hashContext = (c: Pick<DecisionCandidate, 'headingPath' | 'context'>): string =>
-  hashStatement(`${c.headingPath.join(' / ')}\n${c.context}`);
+  hashStatement(`v${ENRICHMENT_VERSION}\n${c.headingPath.join(' / ')}\n${c.context}`);
 
 function candidate(
   sourceType: SourceType,

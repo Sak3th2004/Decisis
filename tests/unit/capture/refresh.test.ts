@@ -45,6 +45,7 @@ const enriched = (c: DecisionCandidate): EnrichedDecision => ({
   alternatives: [],
   scope: { projects: [], spaces: ['OPS'], components: [], labels: [], global: false },
   ownerHint: null,
+  searchTerms: [],
   predicates: [],
 });
 

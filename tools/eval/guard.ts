@@ -4,7 +4,6 @@
 // Modes: deterministic (adjudicate = null, what the guard does when the LLM is off or the budget is spent) and
 // recorded (`--recorded <file>`: LLM verdicts captured once on the dev site, replayed through the Adjudicator
 // interface of src/contracts/guard.ts, so calibration costs nothing after the first recording).
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import type { AdjudicationInput, Adjudicator, AdjudicationResult, Verdict } from '../../src/contracts/guard';
@@ -14,6 +13,7 @@ import { THRESHOLDS, type Thresholds } from '../../src/guard/thresholds';
 import { ADJUDICATE_MAX_OUTPUT_TOKENS, buildAdjudicatePrompt } from '../../src/intelligence/prompts/adjudicate';
 import { FALLBACK_PRICING, costMicroUsd } from '../../src/intelligence/spend';
 import { searchDecisions } from '../../src/retrieval/search';
+import { decisionKey, type EnrichmentRecording } from './enrichment';
 import { buildCorpus, itemText, type Classifier, type Corpus, type Diagnosis } from './classifier';
 import type { GoldenItem, Label } from './schema';
 
@@ -49,12 +49,7 @@ export const MAX_ADJUDICATIONS = THRESHOLDS.maxAdjudications.persist;
 
 // ---------- recorded adjudications ----------
 
-/** Key of a decision in a recording: sha256(statement + "\n" + rationale), first 16 hex chars. */
-export const decisionKey = (d: { statement: string; rationale?: string | null }) =>
-  createHash('sha256')
-    .update(`${d.statement}\n${d.rationale ?? ''}`)
-    .digest('hex')
-    .slice(0, 16);
+export { decisionKey };
 
 /** One recorded Adjudicator call. `result: null` records that the real adjudicator returned null. */
 export const RecordedCall = z.strictObject({
@@ -166,9 +161,11 @@ export function guardClassifier(
     recording?: Recording;
     /** collect every adjudication the guard asks for over the whole grid (answering null) instead of replaying */
     plan?: Plan;
+    /** recorded enrichments applied to the corpus decisions */
+    enrichment?: EnrichmentRecording;
   } = {},
 ): Classifier<GuardSignals, GuardThresholds> {
-  const { recording, plan } = opts;
+  const { recording, plan, enrichment } = opts;
   if (recording && plan) throw new Error('recording and plan are mutually exclusive');
   let corpus: Corpus;
   let current!: GoldenItem; // the item whose runGuard call is in flight (calls are sequential)
@@ -189,7 +186,7 @@ export function guardClassifier(
     name: recording ? 'guard (recorded LLM)' : plan ? 'guard (planning a recording)' : 'guard (deterministic)',
     reference: SHIPPED,
     async prepare(items) {
-      corpus = await buildCorpus(items);
+      corpus = await buildCorpus(items, enrichment);
     },
     async signals(item) {
       const pair = corpus.rowOf(item.decision);

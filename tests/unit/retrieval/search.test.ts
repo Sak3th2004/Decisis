@@ -41,8 +41,10 @@ describe('indexDecision', () => {
       statement: 'No new SOAP endpoints, SOAP is retired',
       rationale: null,
       predicates: [predicate],
+      searchTerms: ['wsdl', 'xml web service'],
     });
-    expect(lens).toEqual({ title: 2, statement: 5, predicate: 7, rationale: 0 });
+    expect(lens).toEqual({ title: 2, statement: 5, predicate: 7, rationale: 0, keywords: 4 });
+    expect(postings).toContainEqual({ term: 'wsdl', field: 'keywords', tf: 1 });
     expect(postings).toContainEqual({ term: 'soap', field: 'statement', tf: 2 });
     expect(postings).toContainEqual({ term: 'wsdl', field: 'predicate', tf: 1 });
   });
@@ -107,6 +109,23 @@ describe('searchDecisions', () => {
     await indexDecision(db, d.id);
     return d;
   }
+
+  it('finds a decision through its enrichment search terms when the work item shares none of its words', async () => {
+    const d = await add('Single sign-on', 'Every internal tool authenticates through the company identity provider', {
+      searchTerms: ['okta', 'saml', 'login page', 'password form'],
+    });
+    await add('Release cadence', 'Releases ship every second Tuesday');
+    const hits = await searchDecisions(db, { text: 'Build a username and password form for the admin console login' });
+    expect(hits[0]?.decision.id).toBe(d.id);
+    expect(hits[0]?.decision.searchTerms).toEqual(['okta', 'saml', 'login page', 'password form']);
+  });
+
+  it("ranks a match on a decision's own words above a match on another decision's search terms only", async () => {
+    const own = await add('Kafka for events', 'Domain events are published to Kafka');
+    const expanded = await add('Queues', 'Background jobs use the managed job queue', { searchTerms: ['kafka'] });
+    const hits = await searchDecisions(db, { text: 'publish order events to kafka' });
+    expect(hits.map((h) => h.decision.id)).toEqual([own.id, expanded.id]);
+  });
 
   it('returns nothing for an empty corpus or a query of stopwords', async () => {
     expect(await searchDecisions(db, { text: 'soap gateway' })).toEqual([]);

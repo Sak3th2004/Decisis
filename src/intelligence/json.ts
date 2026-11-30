@@ -65,14 +65,18 @@ export function repairInstruction(previous: string, error: string): string {
 export async function completeJson<T>(
   schema: z.ZodType<T>,
   call: (repair?: string) => Promise<string | null>,
+  /** told why an answer was rejected (attempt 1 = first answer, 2 = after the repair) */
+  onInvalid?: (error: string, attempt: 1 | 2) => void,
 ): Promise<T | null> {
   const first = await call();
   if (first === null) return null;
   const a = parseJson(schema, first);
   if (a.ok) return a.value;
+  onInvalid?.(a.error, 1);
   const second = await call(repairInstruction(first, a.error));
   if (second === null) return null;
   const b = parseJson(schema, second);
+  if (!b.ok) onInvalid?.(b.error, 2);
   return b.ok ? b.value : null;
 }
 

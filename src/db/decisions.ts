@@ -41,6 +41,8 @@ export const NewDecision = z.object({
   confidence: z.number().min(0).max(1),
   /** sha256 hex of the normalised statement, used for dedupe. */
   contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+  /** enrichment-written retrieval vocabulary (not shown as evidence; never quoted) */
+  searchTerms: z.array(z.string()).default([]),
 });
 export type NewDecision = z.input<typeof NewDecision>;
 
@@ -82,10 +84,11 @@ const COLUMNS: Record<keyof z.output<typeof DecisionPatch>, string> = {
   confidence: 'confidence',
   contentHash: 'content_hash',
   supersededBy: 'superseded_by',
+  searchTerms: 'search_terms',
 };
 const encode = (key: string, v: unknown): SqlParam => {
   if (v === null) return null;
-  if (key === 'alternatives' || key === 'scope') return JSON.stringify(v);
+  if (key === 'alternatives' || key === 'scope' || key === 'searchTerms') return JSON.stringify(v);
   if (key === 'decidedAt') return toSqlDate(v as string);
   return v as SqlParam;
 };
@@ -110,6 +113,10 @@ const toRow = (r: Raw): DecisionRow => {
     healthScore: r.health_score == null ? null : num(r.health_score),
     version: num(r.version),
     contentHash: String(r.content_hash),
+    searchTerms: z
+      .array(z.string())
+      .catch([])
+      .parse(fromJson(r.search_terms) ?? []),
     createdAt: fromSqlDate(r.created_at),
     updatedAt: fromSqlDate(r.updated_at),
   };
@@ -138,7 +145,7 @@ export class DecisionsRepo {
       const [next] = await this.db.query<{ next: unknown }>('SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM decisions');
       try {
         await this.db.exec(
-          `INSERT INTO decisions (id, seq, title, statement, rationale, alternatives, status, scope, owner_account_id, decided_at, superseded_by, confidence, health_score, version, content_hash, created_at, updated_at) VALUES (${placeholders(17)})`,
+          `INSERT INTO decisions (id, seq, title, statement, rationale, alternatives, status, scope, owner_account_id, decided_at, superseded_by, confidence, health_score, version, content_hash, search_terms, created_at, updated_at) VALUES (${placeholders(18)})`,
           [
             id,
             num(next?.next),
@@ -155,6 +162,7 @@ export class DecisionsRepo {
             null,
             1,
             d.contentHash,
+            JSON.stringify(d.searchTerms),
             ts,
             ts,
           ],

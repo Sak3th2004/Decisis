@@ -7,6 +7,7 @@ const lens = (l: Partial<FieldLengths> = {}): FieldLengths => ({
   statement: 10,
   predicate: 4,
   rationale: 0,
+  keywords: 0,
   ...l,
 });
 const corpus = { n: 10, avgLen: lens() };

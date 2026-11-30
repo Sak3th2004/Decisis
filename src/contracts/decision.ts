@@ -37,8 +37,8 @@ export const Scope = z.object({
 
 export const Alternative = z.object({
   option: z.string(),
-  reasonRejected: z.string().nullable(),
-  quote: z.string().nullable(),
+  reasonRejected: z.string().nullable().default(null),
+  quote: z.string().nullable().default(null),
 });
 
 export const GuardPredicate = z.object({

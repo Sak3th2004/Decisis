@@ -115,6 +115,7 @@ export async function recordDecision(
           alternatives: e.alternatives,
           // keep the work item's project in scope whatever enrichment inferred
           scope: { ...e.scope, projects: [...new Set([...d.scope.projects, ...e.scope.projects])] },
+          searchTerms: e.searchTerms,
         },
         { type: 'ENRICHED', actorAccountId: null, payload: { predicates: e.predicates.length } },
         now(),

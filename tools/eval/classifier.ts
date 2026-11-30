@@ -6,9 +6,11 @@
 import { createHash } from 'node:crypto';
 import type { Db } from '../../src/db/db';
 import { DecisionsRepo, type DecisionRow } from '../../src/db/decisions';
+import { PredicatesRepo } from '../../src/db/predicates';
 import { indexDecision } from '../../src/retrieval/indexer';
 import { searchDecisions } from '../../src/retrieval/search';
 import { createFakeDb } from '../../tests/fakes/sqliteDb';
+import { decisionKey, type EnrichmentRecording } from './enrichment';
 import type { GoldenItem, Label } from './schema';
 
 export interface Classifier<S = unknown, T = unknown> {
@@ -48,17 +50,20 @@ export interface Corpus {
 }
 
 /** Indexes each distinct decision once (identical decision objects share a row) into a fresh in-memory DB. */
-export async function buildCorpus(items: readonly GoldenItem[]): Promise<Corpus> {
+export async function buildCorpus(items: readonly GoldenItem[], enrichment?: EnrichmentRecording): Promise<Corpus> {
   const db = createFakeDb();
   const repo = new DecisionsRepo(db);
   const rows = new Map<string, DecisionRow>();
   for (const { decision: d } of items) {
     const k = JSON.stringify(d);
     if (rows.has(k)) continue;
+    // recorded enrichment (title, predicates, search terms) when given; otherwise the statement stands in for the
+    // LLM-written title and there are no predicates. Rationale and scope stay the labelled ones.
+    const e = enrichment?.get(decisionKey(d));
     const row = await repo.create(
       {
-        // no enrichment offline: the statement stands in for the LLM-written title, and there are no predicates
-        title: d.statement.slice(0, 255),
+        title: (e?.title ?? d.statement).slice(0, 255),
+        searchTerms: e?.searchTerms ?? [],
         statement: d.statement,
         rationale: d.rationale ?? null,
         alternatives: [],
@@ -71,7 +76,8 @@ export async function buildCorpus(items: readonly GoldenItem[]): Promise<Corpus>
       },
       null,
     );
-    await indexDecision(db, row.id);
+    if (e) await new PredicatesRepo(db).replaceForDecision(row.id, e.predicates);
+    await indexDecision(db, row.id, { force: true });
     rows.set(k, row);
   }
   return {
@@ -106,12 +112,14 @@ export interface RetrievalThresholds {
  * Baseline: production BM25 retrieval (src/retrieval as-is) with rank + score thresholds. It has no notion of
  * polarity, so it can only tell "on topic" from "off topic" — the numbers it gets are the floor the guard must beat.
  */
-export function retrievalBaseline(): Classifier<RetrievalSignals, RetrievalThresholds> {
+export function retrievalBaseline(
+  opts: { enrichment?: EnrichmentRecording } = {},
+): Classifier<RetrievalSignals, RetrievalThresholds> {
   let corpus: Corpus;
   return {
     name: 'retrieval-baseline',
     async prepare(items) {
-      corpus = await buildCorpus(items);
+      corpus = await buildCorpus(items, opts.enrichment);
     },
     async signals(item) {
       const hits = await searchDecisions(corpus.db, {
