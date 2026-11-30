@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 
 // Defensive structured-output handling: models may wrap JSON in fences or prose; we take the first
 // top-level object, validate it, allow one repair round trip, then fail closed (null).
@@ -74,4 +74,30 @@ export async function completeJson<T>(
   if (second === null) return null;
   const b = parseJson(schema, second);
   return b.ok ? b.value : null;
+}
+
+/** Name of the forced tool a structured call answers through. */
+export const ANSWER_TOOL = 'submit_answer';
+
+/**
+ * A forced function tool whose parameters are `schema` as JSON Schema. Answering through a forced tool call
+ * returns the structured object directly: a plain-text reply can spend its whole output allowance before the
+ * JSON (measured: empty or cut-off replies at finish_reason max_tokens). Refinements are checked by parseJson.
+ */
+export function answerTool(schema: z.ZodType) {
+  const parameters: Record<string, unknown> = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
+  delete parameters.$schema;
+  return {
+    type: 'function' as const,
+    function: { name: ANSWER_TOOL, description: 'Submit your answer as structured data.', parameters },
+  };
+}
+
+/** The forced tool call's arguments as JSON text (the platform may return them as a string or an object). */
+export function toolArguments(message: {
+  tool_calls?: ReadonlyArray<{ function: { name: string; arguments: unknown } }>;
+}): string | null {
+  const args = message.tool_calls?.find((c) => c.function.name === ANSWER_TOOL)?.function.arguments;
+  if (args === undefined || args === null) return null;
+  return typeof args === 'string' ? args : JSON.stringify(args);
 }

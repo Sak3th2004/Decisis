@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { completeJson, extractJson, parseJson, repairInstruction } from '../../../src/intelligence/json';
+import {
+  ANSWER_TOOL,
+  answerTool,
+  completeJson,
+  extractJson,
+  parseJson,
+  repairInstruction,
+  toolArguments,
+} from '../../../src/intelligence/json';
 
 const S = z.object({ status: z.literal('ok'), n: z.number() });
 
@@ -67,5 +75,26 @@ describe('completeJson', () => {
 
   it('repair instruction truncates long output', () => {
     expect(repairInstruction('x'.repeat(10_000), 'e').length).toBeLessThan(4500);
+  });
+});
+
+describe('answer tool', () => {
+  it('describes the schema as JSON Schema parameters, without the $schema key', () => {
+    const t = answerTool(z.object({ verdict: z.enum(['A', 'B']), note: z.string().nullable() }));
+    expect(t.function.name).toBe(ANSWER_TOOL);
+    expect(t.function.parameters).not.toHaveProperty('$schema');
+    expect(t.function.parameters).toMatchObject({
+      type: 'object',
+      properties: { verdict: { enum: ['A', 'B'] } },
+      required: ['verdict', 'note'],
+    });
+  });
+
+  it('reads the forced call arguments whether the platform sends a string or an object', () => {
+    const call = (args: unknown) => ({ tool_calls: [{ function: { name: ANSWER_TOOL, arguments: args } }] });
+    expect(toolArguments(call('{"a":1}'))).toBe('{"a":1}');
+    expect(toolArguments(call({ a: 1 }))).toBe('{"a":1}');
+    expect(toolArguments({})).toBeNull();
+    expect(toolArguments({ tool_calls: [{ function: { name: 'other', arguments: '{}' } }] })).toBeNull();
   });
 });

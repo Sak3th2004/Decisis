@@ -7,7 +7,7 @@ import { forgeDb } from '../db/forgeDb';
 import { log } from '../platform/log';
 import { kvGet, kvSet } from '../platform/kvs';
 import { createBudget, estimateTokens } from './budget';
-import { completeJson as completeJsonWith } from './json';
+import { answerTool, completeJson as completeJsonWith, toolArguments } from './json';
 import { cachedPricing, createModelResolver, type Tier } from './models';
 import { BACKGROUND_SHARE, costMicroUsd, createSpendGuard, effectiveCapMicros, FALLBACK_PRICING } from './spend';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, Settings } from '../contracts/settings';
@@ -52,7 +52,9 @@ export interface ChatResult {
   outputTokens: number;
 }
 
-async function chatOnce(model: string, system: string, user: string, maxTokens: number) {
+type AnswerTool = ReturnType<typeof answerTool>;
+
+async function chatOnce(model: string, system: string, user: string, maxTokens: number, tool?: AnswerTool) {
   return chat({
     model,
     max_completion_tokens: maxTokens,
@@ -60,6 +62,9 @@ async function chatOnce(model: string, system: string, user: string, maxTokens: 
       { role: 'system', content: system },
       { role: 'user', content: user },
     ],
+    ...(tool
+      ? { tools: [tool], tool_choice: { type: 'function' as const, function: { name: tool.function.name } } }
+      : {}),
   });
 }
 
@@ -75,11 +80,14 @@ async function chatWithinCaps(
   user: string,
   maxTokens: number,
   background: boolean,
+  tool?: AnswerTool,
 ): Promise<ChatResult | null> {
   let model = await resolveModel(tier);
   if (!model) throw new Error(`no active ${tier} model`);
   if (!(await budget.canSpend(estimateTokens(system + user, maxTokens)))) return null;
-  const estimate = await estimateMicros(model, system.length + user.length, maxTokens);
+  // the tool definition is sent as input too
+  const toolChars = tool ? JSON.stringify(tool).length : 0;
+  const estimate = await estimateMicros(model, system.length + user.length + toolChars, maxTokens);
   const reserved = await spend.reserve(estimate, background ? BACKGROUND_SHARE : 1);
   if (reserved === null) return null;
   let actualMicros = 0;
@@ -87,17 +95,22 @@ async function chatWithinCaps(
     const started = Date.now();
     let res;
     try {
-      res = await chatOnce(model, system, user, maxTokens);
+      res = await chatOnce(model, system, user, maxTokens, tool);
     } catch (e) {
       // The cached model may have been retired since it was listed: re-list and retry once on a different model.
       const next = await resolveModel(tier, true);
       if (!next || next === model) throw e;
       log.warn('llm.model.replaced', { purpose, from: model, to: next });
       model = next;
-      res = await chatOnce(model, system, user, maxTokens);
+      res = await chatOnce(model, system, user, maxTokens, tool);
     }
-    const content = res.choices[0]?.message.content;
-    const text = typeof content === 'string' ? content : (content ?? []).map((p) => p.text).join('');
+    const message = res.choices[0]?.message;
+    const content = message?.content;
+    const text = tool
+      ? ((message && toolArguments(message)) ?? '')
+      : typeof content === 'string'
+        ? content
+        : (content ?? []).map((p) => p.text).join('');
     const inputTokens = res.usage?.input_tokens ?? 0;
     const outputTokens = res.usage?.output_tokens ?? 0;
     const pricing = await pricingOf(model);
@@ -113,6 +126,7 @@ async function chatWithinCaps(
       outputTokens,
       credits: `${pricing.inputCreditsPerMillionTokens}/${pricing.outputCreditsPerMillionTokens}`,
       micros: actualMicros,
+      finish: res.choices[0]?.finish_reason,
       ms: Date.now() - started,
     });
     return { model, text, inputTokens, outputTokens };
@@ -149,10 +163,11 @@ export async function completeJson<T>(
   schema: z.ZodType<T>,
   opts: { background?: boolean } = {},
 ): Promise<T | null> {
+  const tool = answerTool(schema);
   try {
     return await completeJsonWith(schema, async (repair) => {
       const prompt = repair ? `${user}\n\n${repair}` : user;
-      const r = await chatWithinCaps(purpose, tier, system, prompt, maxTokens, opts.background === true);
+      const r = await chatWithinCaps(purpose, tier, system, prompt, maxTokens, opts.background === true, tool);
       return r?.text ?? null;
     });
   } catch (e) {
