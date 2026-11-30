@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { view } from '@forge/bridge';
 import type { ConflictState, DecisionStatus } from '../../../src/contracts';
 import { S } from '../../../src/frontend/strings';
 import type { DecisionDetail, HealthView, ImpactGraphView, TimelineEntry } from '../../../src/ui-api/types';
 import { ApiError, call, errorCode } from './api';
+import { ImpactGraph } from './lazyGraph';
 import type { Filters } from './nav';
 import {
   Empty,
@@ -568,6 +569,7 @@ function Impact({ refId }: { refId: string }) {
 }
 
 function ImpactView({ refId, graph }: { refId: string; graph: ImpactGraphView }) {
+  const [list, setList] = useState(false);
   // the decision itself is the graph's root; everything else is what it touches
   const around = graph.nodes.filter((n) => n.id !== `decision:${refId}`);
   const groups = new Map<string, ImpactGraphView['nodes']>();
@@ -586,26 +588,41 @@ function ImpactView({ refId, graph }: { refId: string; graph: ImpactGraphView })
       {around.length === 0 ? (
         <p className="muted">{S.detail.impactEmpty}</p>
       ) : (
-        <dl className="scope">
-          {[...groups].map(([type, nodes]) => (
-            <div key={type}>
-              <dt>{S.detail.impactTypes[type] ?? type}</dt>
-              <dd>
-                {nodes.map((n) =>
-                  n.url ? (
-                    <ExternalLink key={n.id} href={n.url} className="chip">
-                      {n.label}
-                    </ExternalLink>
-                  ) : (
-                    <span key={n.id} className="chip">
-                      {n.label}
-                    </span>
-                  ),
-                )}
-              </dd>
-            </div>
-          ))}
-        </dl>
+        <>
+          <div className="segmented" role="group" aria-label={S.detail.graphToggle}>
+            {([false, true] as const).map((l) => (
+              <button key={String(l)} type="button" aria-pressed={list === l} onClick={() => setList(l)}>
+                {l ? S.detail.listView : S.detail.graphView}
+              </button>
+            ))}
+          </div>
+          {list ? (
+            <dl className="scope">
+              {[...groups].map(([type, nodes]) => (
+                <div key={type}>
+                  <dt>{S.detail.impactTypes[type] ?? type}</dt>
+                  <dd>
+                    {nodes.map((n) =>
+                      n.url ? (
+                        <ExternalLink key={n.id} href={n.url} className="chip">
+                          {n.label}
+                        </ExternalLink>
+                      ) : (
+                        <span key={n.id} className="chip">
+                          {n.label}
+                        </span>
+                      ),
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <Suspense fallback={<Skeleton lines={4} label={S.detail.impactLoading} />}>
+              <ImpactGraph graph={graph} rootId={`decision:${refId}`} />
+            </Suspense>
+          )}
+        </>
       )}
     </Section>
   );

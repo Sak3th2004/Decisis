@@ -727,3 +727,97 @@ details summary {
   white-space: nowrap;
   border: 0;
 }
+
+/* ---------- segmented switch ---------- */
+.segmented {
+  display: inline-flex;
+  margin: var(--ds-space-100, 8px) 0;
+  border: var(--ds-border-width, 1px) solid var(--ds-border, #091e4224);
+  border-radius: var(--ds-radius-small, 4px);
+  overflow: hidden;
+}
+.segmented button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ds-text-subtle, #44546f);
+  padding: var(--ds-space-075, 6px) var(--ds-space-150, 12px);
+}
+.segmented button[aria-pressed='true'] {
+  background: var(--ds-background-selected, #e9f2ff);
+  color: var(--ds-text-selected, #0c66e4);
+  font-weight: var(--ds-font-weight-semibold, 600);
+}
+
+/* ---------- my work ---------- */
+.mywork {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.mywork li {
+  padding: var(--ds-space-100, 8px) 0;
+  border-bottom: var(--ds-border-width, 1px) solid var(--ds-border, #091e4224);
+}
+
+/* ---------- impact graph ---------- */
+.graph {
+  margin: 0;
+}
+.graph-svg {
+  width: 100%;
+  height: auto;
+  max-height: 70vh;
+  touch-action: none;
+  border: var(--ds-border-width, 1px) solid var(--ds-border, #091e4224);
+  border-radius: var(--ds-radius-medium, 6px);
+  background: var(--ds-surface-sunken, #f7f8f9);
+}
+.graph-bg {
+  fill: transparent;
+  cursor: grab;
+}
+.edge line {
+  stroke: var(--ds-border-bold, #758195);
+  stroke-width: 1;
+}
+.edge.hot line {
+  stroke: var(--ds-border-selected, #0c66e4);
+  stroke-width: 2;
+}
+.edge-label,
+.glabel {
+  fill: var(--ds-text, #172b4d);
+  font-size: 10px;
+  paint-order: stroke;
+  stroke: var(--ds-surface-sunken, #f7f8f9);
+  stroke-width: 3px;
+  pointer-events: none;
+}
+.gnode {
+  outline: none;
+}
+.gnode[role='link'] {
+  cursor: pointer;
+}
+.gnode .gshape {
+  stroke: var(--ds-surface, #fff);
+  stroke-width: 1.5;
+}
+.gnode:focus-visible .gshape,
+.gnode.active .gshape {
+  stroke: var(--ds-border-focused, #4688ec);
+  stroke-width: 3;
+}
+.graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-150, 12px);
+  margin-top: var(--ds-space-100, 8px);
+}
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-050, 4px);
+}

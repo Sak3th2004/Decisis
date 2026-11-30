@@ -11,6 +11,7 @@ import {
 } from '../../../src/ui-api/types';
 import { call, errorCode } from './api';
 import { EMPTY_FILTERS, hasFilters, listPayload, type Filters } from './nav';
+import { MyWork } from './MyWork';
 import {
   Empty,
   ErrorState,
@@ -31,7 +32,24 @@ const STATUSES = Object.keys(S.status) as DecisionStatus[];
 
 type Paging = { state: 'loading' | 'idle' | 'more' } | { state: 'error'; code: string };
 
+/** Register with an "All decisions" / "My work" switch. */
 export function Register({ filters, me }: { filters: Filters; me: string | null }) {
+  const [mine, setMine] = useState(false);
+  return (
+    <>
+      <div className="segmented" role="group" aria-label={S.scopeLabel}>
+        {([false, true] as const).map((m) => (
+          <button key={String(m)} type="button" aria-pressed={mine === m} onClick={() => setMine(m)}>
+            {m ? S.scopeMine : S.scopeAll}
+          </button>
+        ))}
+      </div>
+      {mine ? <MyWork /> : <AllDecisions filters={filters} me={me} />}
+    </>
+  );
+}
+
+function AllDecisions({ filters, me }: { filters: Filters; me: string | null }) {
   const go = useContext(NavContext);
   const set = (patch: Partial<Filters>) => go({ view: 'list', filters: { ...filters, ...patch } });
   const [facets] = useLoad('facets', () => call<RegisterFacets>('getRegisterFacets'));
