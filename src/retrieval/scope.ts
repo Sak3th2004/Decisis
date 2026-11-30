@@ -24,3 +24,18 @@ export function scopeMatches(scope: Scope, f: ScopeFilter): boolean {
     lc(scope.labels).some((l) => labels.includes(l))
   );
 }
+
+/**
+ * Does a decision APPLY to work in this project/space? Unlike scopeMatches (where a decision belongs, used for
+ * listings), each dimension restricts only when the decision lists values for it: a decision written in
+ * Confluence space ARCH with no projects named still guards every Jira project; one scoped to [PAY] does not
+ * guard WEB. Used for retrieval by the guard and search.
+ */
+export function appliesTo(scope: Scope, f: ScopeFilter): boolean {
+  if (scope.global) return true;
+  const allows = (listed: readonly string[], asked: string | null | undefined) =>
+    !asked || listed.length === 0 || lc(listed).includes(asked.toLowerCase());
+  const labels = lc(f.labels ?? []);
+  const labelsOk = scope.labels.length === 0 || labels.length === 0 || lc(scope.labels).some((l) => labels.includes(l));
+  return allows(scope.projects, f.project) && allows(scope.spaces, f.space) && labelsOk;
+}
