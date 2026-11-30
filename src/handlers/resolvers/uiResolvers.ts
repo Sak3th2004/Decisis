@@ -14,7 +14,7 @@ import { getDashboard } from '../../ui-api/dashboard';
 import { decisionDetail } from '../../ui-api/detail';
 import { healthOf } from '../../domain/health';
 import { contradictionsFor } from '../../guard/radar';
-import { createVisibility } from '../../actions/visibility';
+import { createVisibility, type Visibility } from '../../actions/visibility';
 import { SourcesRepo } from '../../db/sources';
 import { probe, readIssue } from '../actions/router';
 import { getAdjudicator } from '../../guard/adjudicator';
@@ -179,21 +179,22 @@ const jira: JiraAccess = {
 };
 const aiLimited = async () => (await spend.status()).exhausted || (await budget.isExhausted());
 
-// Per-invocation visibility cache: one probe per source, asked as the caller.
-const canSeeDecision = () => {
-  const visibility = createVisibility(probe);
+// Per-invocation visibility cache: one probe per source or work item, asked as the caller.
+const canSeeDecision = (visibility: Visibility) => {
   const sources = new SourcesRepo(forgeDb);
   return async (decisionId: string) =>
     (await visibility.visibleSources(await sources.listByDecisions([decisionId]))).length > 0;
 };
 
-resolver.define('getIssueGuard', ({ payload }) =>
-  getIssueGuard(forgeDb, payload, guardDeps, jira, {
+resolver.define('getIssueGuard', ({ payload }) => {
+  const visibility = createVisibility(probe);
+  return getIssueGuard(forgeDb, payload, guardDeps, jira, {
     registerPath: registerPath(),
     aiLimited,
-    canSeeDecision: canSeeDecision(),
-  }),
-);
+    canSeeDecision: canSeeDecision(visibility),
+    canViewIssue: visibility.canSeeIssue,
+  });
+});
 resolver.define('resolveConflict', ({ payload, context }) =>
   resolveConflict(forgeDb, payload, context.accountId, guardDeps, jira),
 );

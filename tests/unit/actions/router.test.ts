@@ -15,6 +15,7 @@ import {
 import type { Db } from '../../../src/db/db';
 import { ConflictsRepo } from '../../../src/db/conflicts';
 import { DecisionsRepo } from '../../../src/db/decisions';
+import { workItemHash } from '../../../src/guard/pipeline';
 import { EventsRepo } from '../../../src/db/events';
 import { SourcesRepo } from '../../../src/db/sources';
 import { indexDecision } from '../../../src/retrieval/indexer';
@@ -453,12 +454,14 @@ describe('decision-stakeholders', () => {
 describe('check-proposal and decisions-for-work-item', () => {
   const SOAP = 'We will not add new endpoints to the legacy SOAP gateway; all new APIs go through the REST gateway.';
 
-  it('answers CLEAR when no recorded decision applies', async () => {
-    expect(await call('check-proposal', { text: 'Update the footer copyright year' })).toMatchObject({
-      verdict: 'CLEAR',
-      findings: [],
-      verified: true,
-    });
+  it('answers CLEAR when no recorded decision applies, without reading as an approval', async () => {
+    const r = await call('check-proposal', { text: 'Update the footer copyright year' });
+    expect(r).toMatchObject({ verdict: 'CLEAR', findings: [], verified: true });
+    expect(r.notes).toEqual([
+      expect.stringMatching(
+        /^No applicable decision found in a completed check: no recorded decision .*not an approval/,
+      ),
+    ]);
     expect(await call('check-proposal', { text: 'x'.repeat(4001) })).toMatchObject({
       error: { code: 'INVALID_INPUT' },
     });
@@ -471,14 +474,57 @@ describe('check-proposal and decisions-for-work-item', () => {
     expect(r.findings).toEqual([
       expect.objectContaining({ decisionId: expect.stringMatching(/^DEC-\d+$/), verified: false }),
     ]);
-    expect(r.notes).toEqual(expect.arrayContaining([expect.stringMatching(/unverified/)]));
+    expect(r.verified).toBe(false);
+    expect(r.notes).toEqual([expect.stringMatching(/^Check was limited \(AI comparison unavailable\).*unverified/)]);
   });
 
-  it('never returns a finding whose sources the caller cannot view', async () => {
+  it('is verified only when every finding is, and names a spent AI budget as a limit', async () => {
+    await seed(SOAP, [page('100')]);
+    const text = 'Add an invoice export endpoint to the legacy SOAP gateway';
+    const verdict = (verified: boolean) => async () => ({
+      verdict: {
+        verdict: 'CONFLICT' as const,
+        confidence: 0.9,
+        decisionQuote: 'We will not add new endpoints',
+        workItemQuote: 'Add an invoice export endpoint',
+        explanation: 'Adds an endpoint to the frozen gateway.',
+      },
+      verified,
+      model: 'test-model',
+      escalated: false,
+    });
+    const ok = await call('check-proposal', { text }, deps({ adjudicate: verdict(true) }));
+    expect(ok).toMatchObject({ verdict: 'CONFLICT', verified: true, notes: [] });
+    const unchecked = await call('check-proposal', { text }, deps({ adjudicate: verdict(false) }));
+    expect(unchecked).toMatchObject({ verdict: 'RELATED', verified: false });
+    expect(unchecked.notes).toEqual([expect.stringMatching(/^Check was limited \(some AI findings could not be/)]);
+    const spent = await call('check-proposal', { text }, deps({ adjudicate: async () => null }));
+    expect(spent.verified).toBe(false);
+    expect(spent.notes).toEqual([
+      expect.stringMatching(/^Check was limited \(AI comparison unavailable or its budget/),
+    ]);
+  });
+
+  it('never returns a finding whose sources the caller cannot view, and says the check was limited', async () => {
     await seed(SOAP, [page('900')]);
     const r = await call('check-proposal', { text: 'Add an invoice export endpoint to the legacy SOAP gateway' });
-    expect(r).toMatchObject({ verdict: 'CLEAR', findings: [] });
-    expect(r.notes).toEqual(expect.arrayContaining([expect.stringMatching(/cannot view/)]));
+    expect(r).toMatchObject({ verdict: 'CLEAR', findings: [], verified: false });
+    expect(r.notes).toEqual(expect.arrayContaining([expect.stringMatching(/^Check was limited.*cannot view/)]));
+  });
+
+  it('shows precedent notes only from work items the caller can view', async () => {
+    const d = await seed(SOAP, [page('100')]);
+    for (const issueKey of ['PAY-1', 'PAY-99'])
+      await new EventsRepo(db).append({
+        decisionId: d.id,
+        type: 'EXCEPTION_GRANTED',
+        actorAccountId: OWNER,
+        payload: { issueKey, note: `Invoice export endpoint on the SOAP gateway allowed for ${issueKey}` },
+      });
+    const r = await call('check-proposal', { text: 'Add an invoice export endpoint to the legacy SOAP gateway' });
+    const [finding] = r.findings as { precedents?: { issueKey: string }[] }[];
+    expect(finding!.precedents!.map((p) => p.issueKey)).toEqual(['PAY-1']);
+    expect(JSON.stringify(r)).not.toContain('PAY-99');
   });
 
   it('reads the work item as the caller and reports NOT_FOUND when it is hidden or missing', async () => {
@@ -490,15 +536,16 @@ describe('check-proposal and decisions-for-work-item', () => {
     });
   });
 
-  it('lists open conflicts already raised on the work item, hiding ones the caller cannot view', async () => {
+  it('lists open conflicts on the current text, hiding ones the caller cannot view and older evaluations', async () => {
     const seen = await seed(SOAP, [page('100')]);
     const hidden = await seed('Billing data stays in PostgreSQL.', [page('900')]);
+    const stale = await seed('Reports are generated nightly.', [page('100')]);
     workItems.set('PAY-12', { text: 'Footer copy change', project: 'PAY', labels: [] });
-    const evaluation = (decisionId: string) => ({
+    const evaluation = (decisionId: string, text = 'Footer copy change') => ({
       decisionId,
       decisionVersion: 1,
       issueKey: 'PAY-12',
-      issueTextHash: 'a'.repeat(64),
+      issueTextHash: workItemHash(text),
       verdict: 'CONFLICT' as const,
       confidence: 0.9,
       verified: true,
@@ -508,6 +555,7 @@ describe('check-proposal and decisions-for-work-item', () => {
     });
     await new ConflictsRepo(db).upsertEvaluation(evaluation(seen.id));
     await new ConflictsRepo(db).upsertEvaluation(evaluation(hidden.id));
+    await new ConflictsRepo(db).upsertEvaluation(evaluation(stale.id, 'An earlier description'));
     const r = await call('decisions-for-work-item', { issueKey: 'PAY-12' });
     expect(r.openConflicts).toEqual([
       expect.objectContaining({

@@ -8,6 +8,7 @@ import { LinksRepo } from '../../src/db/links';
 import { PredicatesRepo } from '../../src/db/predicates';
 import { SourcesRepo } from '../../src/db/sources';
 import { S } from '../../src/frontend/strings';
+import { workItemHash } from '../../src/guard/pipeline';
 import {
   CHECKING_WINDOW_MS,
   getIssueGuard,
@@ -80,6 +81,7 @@ const env = (aiLimited = false, canSee = true) => ({
   registerPath: REGISTER,
   aiLimited: async () => aiLimited,
   canSeeDecision: async () => canSee,
+  canViewIssue: async (issueKey: string) => issueKey !== 'PAY-SECRET',
   now: () => NOW,
 });
 
@@ -87,7 +89,7 @@ const evaluation = (d: DecisionRow, over: Partial<NewEvaluation> = {}): NewEvalu
   decisionId: d.id,
   decisionVersion: d.version,
   issueKey: KEY,
-  issueTextHash: sha256('text'),
+  issueTextHash: workItemHash(view().text),
   verdict: 'CONFLICT',
   confidence: 0.9,
   verified: true,
@@ -185,7 +187,45 @@ describe('getIssueGuard', () => {
     expect(r.data.checking).toBe(false);
     // precedents are looked up for open conflicts only, with the work item text, excluding the item itself
     expect(guard.findPrecedents).toHaveBeenCalledTimes(1);
-    expect(guard.findPrecedents).toHaveBeenCalledWith(db, binding.id, view().text, KEY);
+    const call = vi.mocked(guard.findPrecedents).mock.calls[0]!;
+    expect(call.slice(0, 4)).toEqual([db, binding.id, view().text, KEY]);
+    // the caller's own work item visibility filters the precedent notes
+    expect(await call[4]('PAY-SECRET')).toBe(false);
+  });
+
+  it('shows only the evaluation of the current text and decision version as live; older ones are history', async () => {
+    const edited = await decisions.create(newDecision({ title: 'Edited since' }), null);
+    const rewritten = await decisions.create(newDecision({ title: 'Work item rewritten' }), null);
+    const closed = await decisions.create(newDecision({ title: 'Closed by the guard' }), null);
+    const old = sha256('older text');
+    // an evaluation of an older decision version is not live, even on the current text
+    await conflicts.upsertEvaluation(evaluation(edited), at(1));
+    await db.exec('UPDATE decisions SET version = version + 1 WHERE id = ?', [edited.id]);
+    // an evaluation of an older text, still OPEN until the guard runs again: neither live nor history
+    await conflicts.upsertEvaluation(evaluation(rewritten, { issueTextHash: old }), at(2));
+    // an older text whose conflict the guard closed: history, with its note
+    const { conflict: c } = await conflicts.upsertEvaluation(evaluation(closed, { issueTextHash: old }), at(3));
+    await conflicts.transition(
+      c.id,
+      'OPEN',
+      { state: 'RESOLVED', resolvedBy: null, resolutionNote: 'Work item changed; no longer conflicts.' },
+      'STATUS_CHANGED',
+    );
+    const guard = guardWith();
+    const r = await getIssueGuard(db, { issueKey: KEY }, guard, jiraWith(), env());
+    expect(r).toMatchObject({
+      ok: true,
+      data: {
+        conflicts: [],
+        related: [],
+        resolved: [expect.objectContaining({ id: c.id, state: 'RESOLVED', resolvedBy: null })],
+      },
+    });
+    expect(guard.findPrecedents).not.toHaveBeenCalled();
+    // nothing evaluated the current text yet: right after the change the panel says it is checking
+    const fresh = view({ updated: new Date(NOW.getTime() - 5_000).toISOString() });
+    const checking = await getIssueGuard(db, { issueKey: KEY }, guard, jiraWith(fresh), env());
+    expect(checking.ok && checking.data.checking).toBe(true);
   });
 
   it('never shows a conflict whose decision sources the caller cannot view', async () => {

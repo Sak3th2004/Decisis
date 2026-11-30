@@ -18,6 +18,14 @@ export const NewEvaluation = z.object({
   state: ConflictState.default('OPEN'),
 });
 export type NewEvaluation = z.input<typeof NewEvaluation>;
+const Verdicts = NewEvaluation.pick({
+  verdict: true,
+  confidence: true,
+  verified: true,
+  decisionQuote: true,
+  workItemQuote: true,
+  explanation: true,
+});
 
 export interface ConflictRow extends z.output<typeof NewEvaluation> {
   id: string;
@@ -106,6 +114,32 @@ export class ConflictsRepo {
       );
     }
     return { conflict, created };
+  }
+
+  /**
+   * Replaces the verdict of an OPEN evaluation in place (a later adjudication of the same text), keeping its id.
+   * Returns null when the row is gone or no longer OPEN: a human-handled row is never rewritten. Appends no event.
+   */
+  async updateVerdict(
+    id: string,
+    v: Pick<NewEvaluation, 'verdict' | 'confidence' | 'verified' | 'decisionQuote' | 'workItemQuote' | 'explanation'>,
+    now: Date = new Date(),
+  ): Promise<ConflictRow | null> {
+    const e = Verdicts.parse(v);
+    const { affectedRows } = await this.db.exec(
+      "UPDATE conflicts SET verdict = ?, confidence = ?, verified = ?, decision_quote = ?, work_item_quote = ?, explanation = ?, updated_at = ? WHERE id = ? AND state = 'OPEN'",
+      [
+        e.verdict,
+        e.confidence,
+        e.verified ? 1 : 0,
+        e.decisionQuote,
+        e.workItemQuote,
+        e.explanation,
+        toSqlDate(now),
+        id,
+      ],
+    );
+    return affectedRows ? this.getById(id) : null;
   }
 
   async getById(id: string): Promise<ConflictRow | null> {

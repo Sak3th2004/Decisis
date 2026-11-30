@@ -20,19 +20,26 @@ export function similarity(a: string, b: string): number {
   return Math.round((shared / Math.sqrt(x.size * y.size)) * 1000) / 1000;
 }
 
-/** Up to three EXCEPTION_GRANTED notes of the decision (by uuid), ranked by similarity, then newest. */
+/** How many of the most similar notes are permission-checked; bounds the product calls per decision. */
+const CHECKED = 10;
+
+/**
+ * Up to three EXCEPTION_GRANTED notes of the decision (by uuid), ranked by similarity, then newest. A note is
+ * written on another work item, so it is returned only when `canViewIssue` confirms the caller may view that item.
+ */
 export async function findPrecedents(
   db: Db,
   decisionId: string,
   workItemText: string,
   /** the work item being checked: its own past exceptions are not precedent for itself */
-  excludeIssueKey: string | null = null,
+  excludeIssueKey: string | null,
+  canViewIssue: (issueKey: string) => Promise<boolean>,
 ): Promise<PrecedentEntry[]> {
   const events = await new EventsRepo(db).listByDecision(decisionId, { types: ['EXCEPTION_GRANTED'], limit: 500 });
   if (events.length === 0) return [];
   const decision = await new DecisionsRepo(db).getById(decisionId);
   if (!decision) return [];
-  return events
+  const ranked = events
     .flatMap((e) => {
       const p = ExceptionPayload.safeParse(e.payload);
       if (!p.success || !p.data.note || p.data.issueKey === excludeIssueKey) return [];
@@ -48,5 +55,7 @@ export async function findPrecedents(
       ];
     })
     .sort((a, b) => b.similarity - a.similarity || b.at.localeCompare(a.at))
-    .slice(0, MAX_PRECEDENTS);
+    .slice(0, CHECKED);
+  const visible = await Promise.all(ranked.map((p) => canViewIssue(p.issueKey).catch(() => false)));
+  return ranked.filter((_, i) => visible[i] === true).slice(0, MAX_PRECEDENTS);
 }

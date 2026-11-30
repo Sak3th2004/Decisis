@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdjudicationResult, Adjudicator, GuardPredicate, LlmVerdict } from '../../../src/contracts';
+import { ConflictsRepo } from '../../../src/db/conflicts';
 import { DecisionsRepo, type DecisionRow } from '../../../src/db/decisions';
 import { EventsRepo } from '../../../src/db/events';
 import { LinksRepo } from '../../../src/db/links';
@@ -219,9 +220,11 @@ describe('runGuard: modes', () => {
 });
 
 describe('runGuard: precedents', () => {
+  const canViewIssue = async (key: string) => key !== 'SECRET-1';
+
   it('attaches past exceptions of the same decision, most similar first', async () => {
     await decision(BROKERS);
-    const deps = { db, adjudicate: null };
+    const deps = { db, adjudicate: null, canViewIssue };
     for (const [key, text, note] of [
       ['OPS-1', VIOLATING, 'Temporary RabbitMQ for notification fan-out during the Kafka migration'],
       ['OPS-2', `${VIOLATING} Again.`, 'Vendor appliance ships with its own broker, approved by architecture'],
@@ -240,7 +243,7 @@ describe('runGuard: precedents', () => {
 
   it("never cites a work item's own exception as its precedent", async () => {
     await decision(BROKERS);
-    const deps = { db, adjudicate: null };
+    const deps = { db, adjudicate: null, canViewIssue };
     await runGuard(deps, { issueKey: ISSUE, text: VIOLATING }, { mode: 'persist' });
     const [row] = await db.query<{ id: string }>('SELECT id FROM conflicts WHERE issue_key = ?', [ISSUE]);
     await applyResolution(db, {
@@ -253,6 +256,209 @@ describe('runGuard: precedents', () => {
     expect(again.findings[0]!.precedents ?? []).toEqual([]);
     const other = await runGuard(deps, { issueKey: null, text: VIOLATING }, { mode: 'dryRun' });
     expect(other.findings[0]!.precedents!.map((p) => p.issueKey)).toEqual([ISSUE]);
+  });
+
+  it('hides exception notes on work items the caller cannot view, and all of them without a caller', async () => {
+    const d = await decision(BROKERS);
+    const events = new EventsRepo(db);
+    for (const issueKey of ['SECRET-1', 'OPS-3'])
+      await events.append(
+        {
+          decisionId: d.id,
+          type: 'EXCEPTION_GRANTED',
+          actorAccountId: 'acc-1',
+          payload: { issueKey, note: `RabbitMQ approved for notification fan-out on ${issueKey}` },
+        },
+        new Date(Date.UTC(2026, 10, 1)),
+      );
+    const dry = { issueKey: null, text: VIOLATING };
+    const r = await runGuard({ db, adjudicate: null, canViewIssue }, dry, { mode: 'dryRun' });
+    expect(r.findings[0]!.precedents!.map((p) => p.issueKey)).toEqual(['OPS-3']);
+    // the app-context consumer has no caller: it gets (and could leak) no notes at all
+    const app = await runGuard({ db, adjudicate: null }, { issueKey: ISSUE, text: VIOLATING }, { mode: 'persist' });
+    expect(app.findings[0]!.precedents).toBeUndefined();
+    // a failing permission check hides the note
+    const reject = async () => Promise.reject(new Error('net'));
+    const failing = await runGuard({ db, adjudicate: null, canViewIssue: reject }, dry, { mode: 'dryRun' });
+    expect(failing.findings[0]!.precedents).toBeUndefined();
+  });
+});
+
+describe('runGuard: unverified evaluations are judged again', () => {
+  const raisedEvents = async (decisionId: string) =>
+    (await new EventsRepo(db).listByDecision(decisionId, { types: ['CONFLICT_RAISED'] })).length;
+  const persist = (adjudicate: Adjudicator | null, text = VIOLATING) =>
+    runGuard({ db, adjudicate }, { issueKey: ISSUE, text }, { mode: 'persist' });
+  const ack = (conflictId: string) =>
+    applyResolution(db, { conflictId, action: 'ACK', note: 'Approved by the platform team', actorAccountId: 'a' });
+
+  it('AI unavailable then available again: the same row is verified in place, raised and commented once', async () => {
+    const d = await decision(BROKERS);
+    const offline = await persist(null);
+    expect(offline.findings[0]).toMatchObject({ verdict: 'CONFLICT', verified: false });
+    expect(offline.raised).toHaveLength(1);
+    const [before] = await new ConflictsRepo(db).listByIssue(ISSUE);
+
+    const adjudicate = adjudicator();
+    const online = await persist(adjudicate);
+    expect(adjudicate).toHaveBeenCalledTimes(1);
+    expect(online.stats).toMatchObject({ adjudicated: 1, reused: 0, deterministic: 0 });
+    expect(online.findings[0]).toMatchObject({
+      verdict: 'CONFLICT',
+      verified: true,
+      explanation: 'Adds a new broker.',
+    });
+    expect(online.raised).toEqual([]); // already linked and commented
+    expect(await new ConflictsRepo(db).listByIssue(ISSUE)).toEqual([
+      expect.objectContaining({ id: before!.id, verified: true, state: 'OPEN' }),
+    ]);
+    expect(await raisedEvents(d.id)).toBe(1);
+
+    // verified now: reused, the AI is not asked again
+    const again = await persist(adjudicate);
+    expect(adjudicate).toHaveBeenCalledTimes(1);
+    expect(again.stats.reused).toBe(1);
+  });
+
+  it('raises (once) a deterministic RELATED the AI finds to be a CONFLICT', async () => {
+    const d = await decision(BROKERS);
+    const text = 'Retire the last RabbitMQ broker for the email service';
+    await persist(null, text);
+    const adjudicate = adjudicator();
+    const r = await persist(adjudicate, text);
+    expect(r.raised).toEqual([expect.objectContaining({ ref: d.ref })]);
+    expect(await raisedEvents(d.id)).toBe(1);
+    expect(count('conflicts')).toBe(1);
+    expect((await persist(adjudicate, text)).raised).toEqual([]);
+    expect(await raisedEvents(d.id)).toBe(1);
+  });
+
+  it('keeps the deterministic row when the AI is still unavailable', async () => {
+    await decision(BROKERS);
+    await persist(null);
+    const down = adjudicator(null);
+    const r = await persist(down);
+    expect(down).toHaveBeenCalledTimes(1);
+    expect(r.stats).toMatchObject({ reused: 1, adjudicated: 0 });
+    expect(r.findings[0]).toMatchObject({ verdict: 'CONFLICT', verified: false });
+  });
+
+  it('never re-judges a row a human has handled', async () => {
+    await decision(BROKERS);
+    await persist(null);
+    const [row] = await new ConflictsRepo(db).listByIssue(ISSUE);
+    await ack(row!.id);
+    const adjudicate = adjudicator({ verdict: verdict({ verdict: 'ALIGNED' }) });
+    await persist(adjudicate);
+    expect(adjudicate).not.toHaveBeenCalled();
+    expect(await new ConflictsRepo(db).getById(row!.id)).toMatchObject({
+      state: 'ACKNOWLEDGED',
+      verified: false,
+      verdict: 'CONFLICT',
+    });
+  });
+
+  it('does not pay again for an AI answer whose quotes did not verify', async () => {
+    await decision(BROKERS);
+    const adjudicate = adjudicator({ verified: false });
+    await persist(adjudicate);
+    await persist(adjudicate);
+    expect(adjudicate).toHaveBeenCalledTimes(1);
+  });
+
+  it('dry run judges the stored guess again but writes nothing', async () => {
+    await decision(BROKERS);
+    await persist(null);
+    const input = { issueKey: ISSUE, text: VIOLATING };
+    const r = await runGuard({ db, adjudicate: adjudicator() }, input, { mode: 'dryRun' });
+    expect(r.findings[0]!.verified).toBe(true);
+    expect((await new ConflictsRepo(db).listByIssue(ISSUE))[0]!.verified).toBe(false);
+  });
+});
+
+describe('runGuard: stale conflicts after the work item changes', () => {
+  const COMPLIANT = 'Fix the invoice PDF header';
+  const RELATED = 'Retire the last RabbitMQ broker for the email service';
+  const rows = () => new ConflictsRepo(db).listByIssue(ISSUE);
+  const persist = (text: string, opts: { maxAdjudications?: number } = {}) =>
+    runGuard({ db, adjudicate: null }, { issueKey: ISSUE, text }, { mode: 'persist', ...opts });
+
+  it('issue rewritten to comply: the old OPEN conflict is resolved by the system, with history kept', async () => {
+    const d = await decision(BROKERS);
+    await persist(VIOLATING);
+    expect((await persist(COMPLIANT)).findings).toEqual([]);
+    expect(await rows()).toEqual([
+      expect.objectContaining({
+        state: 'RESOLVED',
+        resolvedBy: null,
+        resolutionNote: 'Work item changed; no longer conflicts.',
+      }),
+    ]);
+    const [event] = await new EventsRepo(db).listByDecision(d.id, { types: ['STATUS_CHANGED'] });
+    expect(event).toMatchObject({ actorAccountId: null, payload: { from: 'OPEN', to: 'RESOLVED' } });
+  });
+
+  it('closes the old conflict when the new text is only related, and replaces it when it still conflicts', async () => {
+    await decision(BROKERS);
+    await persist(VIOLATING);
+    await persist(RELATED);
+    expect((await rows()).map((r) => [r.verdict, r.state, r.resolutionNote])).toEqual([
+      ['RELATED', 'OPEN', null],
+      ['CONFLICT', 'RESOLVED', 'Work item changed; no longer conflicts.'],
+    ]);
+    const still = await persist(`${VIOLATING} With priority queues.`);
+    expect(still.raised).toEqual([]); // one comment per work item and decision
+    const open = (await rows()).filter((r) => r.state === 'OPEN' && r.verdict === 'CONFLICT');
+    expect(open.map((r) => r.issueTextHash)).toEqual([still.textHash]);
+  });
+
+  it('never touches a conflict a human has handled', async () => {
+    await decision(BROKERS);
+    await persist(VIOLATING);
+    const [row] = await rows();
+    await applyResolution(db, {
+      conflictId: row!.id,
+      action: 'ACK',
+      note: 'Approved by the platform team',
+      actorAccountId: 'a',
+    });
+    await persist(COMPLIANT);
+    expect(await new ConflictsRepo(db).getById(row!.id)).toMatchObject({ state: 'ACKNOWLEDGED', resolvedBy: 'a' });
+  });
+
+  it('reopens a conflict the system closed when the text comes back', async () => {
+    await decision(BROKERS);
+    const first = await persist(VIOLATING);
+    await persist(COMPLIANT);
+    expect((await persist(VIOLATING)).raised).toEqual([]);
+    expect(await new ConflictsRepo(db).getById(first.raised[0]!.conflictId)).toMatchObject({
+      state: 'OPEN',
+      resolvedBy: null,
+      resolutionNote: null,
+    });
+  });
+
+  it('closes the evaluation of an older decision version on the same text', async () => {
+    const d = await decision(BROKERS);
+    await persist(VIOLATING);
+    await new DecisionsRepo(db).updateVersioned(
+      d.id,
+      d.version,
+      { rationale: 'One broker is enough.' },
+      { type: 'EDITED', actorAccountId: 'a' },
+    );
+    await persist(VIOLATING);
+    expect((await rows()).map((r) => [r.decisionVersion, r.state, r.resolutionNote])).toEqual([
+      [d.version + 1, 'OPEN', null],
+      [d.version, 'RESOLVED', 'Decision changed; replaced by a newer evaluation.'],
+    ]);
+  });
+
+  it('keeps an OPEN conflict on the same text when the decision only dropped out of the ranking', async () => {
+    await decision(BROKERS);
+    await persist(VIOLATING);
+    await persist(VIOLATING, { maxAdjudications: 0 });
+    expect((await rows())[0]!.state).toBe('OPEN');
   });
 });
 

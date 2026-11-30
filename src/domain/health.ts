@@ -18,7 +18,7 @@ export const HEALTH = {
 export interface HealthInputs {
   hasRationale: boolean;
   hasOwner: boolean;
-  /** OPEN work item conflicts raised in the last 30 days */
+  /** OPEN work item conflicts (CONFLICT verdict) raised in the last 30 days */
   openConflicts30d: number;
   /** EXCEPTION_GRANTED events in the last 90 days */
   exceptions90d: number;
@@ -78,9 +78,13 @@ async function breakdowns(db: Db, rows: Raw[], now: Date): Promise<Map<string, H
   const ids = rows.map((r) => String(r.id));
   const since = (days: number) => toSqlDate(new Date(now.getTime() - days * DAY_MS));
   const [conflicts, exceptions, activity] = await Promise.all([
-    countBy(db, "SELECT decision_id, COUNT(*) AS n FROM conflicts WHERE state = 'OPEN' AND created_at >= ?", ids, [
-      since(HEALTH.conflictDays),
-    ]),
+    // RELATED / ALIGNED evaluations are stored OPEN too; only a CONFLICT verdict is a conflict
+    countBy(
+      db,
+      "SELECT decision_id, COUNT(*) AS n FROM conflicts WHERE state = 'OPEN' AND verdict = 'CONFLICT' AND created_at >= ?",
+      ids,
+      [since(HEALTH.conflictDays)],
+    ),
     countBy(
       db,
       "SELECT decision_id, COUNT(*) AS n FROM decision_events WHERE type = 'EXCEPTION_GRANTED' AND created_at >= ?",

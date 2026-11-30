@@ -74,14 +74,14 @@ describe('healthOf / recomputeHealth', () => {
   const make = (over: Parameters<typeof newDecision>[0] = {}, at = daysAgo(200)) =>
     new DecisionsRepo(db).create(newDecision(over), null, at);
 
-  async function conflict(d: DecisionRow, issueKey: string, at: Date) {
+  async function conflict(d: DecisionRow, issueKey: string, at: Date, verdict: 'CONFLICT' | 'RELATED' = 'CONFLICT') {
     const { conflict: c } = await new ConflictsRepo(db).upsertEvaluation(
       {
         decisionId: d.id,
         decisionVersion: d.version,
         issueKey,
         issueTextHash: 'a'.repeat(64),
-        verdict: 'CONFLICT',
+        verdict,
         confidence: 0.9,
         verified: true,
         decisionQuote: 'quote',
@@ -97,6 +97,7 @@ describe('healthOf / recomputeHealth', () => {
     const d = await make({ rationale: null, ownerAccountId: 'acc-owner' });
     await conflict(d, 'PAY-1', daysAgo(5));
     await conflict(d, 'PAY-2', daysAgo(40)); // outside 30 days
+    await conflict(d, 'PAY-3', daysAgo(5), 'RELATED'); // an open RELATED evaluation is not a conflict
     const events = new EventsRepo(db);
     for (const at of [daysAgo(10), daysAgo(80), daysAgo(100)])
       await events.append({ decisionId: d.id, type: 'EXCEPTION_GRANTED', actorAccountId: 'a', payload: {} }, at);
