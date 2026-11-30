@@ -8,7 +8,7 @@ import { kvGet, kvSet } from '../platform/kvs';
 import { createBudget, estimateTokens } from './budget';
 import { completeJson as completeJsonWith } from './json';
 import { cachedPricing, createModelResolver, type Tier } from './models';
-import { costMicroUsd, createSpendGuard, effectiveCapMicros, FALLBACK_PRICING } from './spend';
+import { BACKGROUND_SHARE, costMicroUsd, createSpendGuard, effectiveCapMicros, FALLBACK_PRICING } from './spend';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, Settings } from '../contracts/settings';
 import { buildEnrichPrompt, ENRICH_MAX_OUTPUT_TOKENS, finalizeEnrichment } from './prompts/enrich';
 
@@ -100,11 +100,12 @@ export async function completeJson<T>(
   user: string,
   maxTokens: number,
   schema: z.ZodType<T>,
+  opts: { background?: boolean } = {},
 ): Promise<T | null> {
   try {
     return await completeJsonWith(schema, async (repair) => {
       const prompt = repair ? `${user}\n\n${repair}` : user;
-      if (!(await canAfford(tier, system + prompt, maxTokens))) return null;
+      if (!(await canAfford(tier, system + prompt, maxTokens, opts.background))) return null;
       return (await chatJson(purpose, tier, system, prompt, maxTokens)).text;
     });
   } catch (e) {
@@ -114,15 +115,19 @@ export async function completeJson<T>(
 }
 
 /** Both limits must allow the call: the daily token budget and the lifetime spend cap. */
-export async function canAfford(tier: Tier, prompt: string, maxTokens: number): Promise<boolean> {
-  if (!(await spend.canSpend(await estimateMicros(tier, prompt.length, maxTokens)))) return false;
+export async function canAfford(tier: Tier, prompt: string, maxTokens: number, background = false): Promise<boolean> {
+  const share = background ? BACKGROUND_SHARE : 1;
+  if (!(await spend.canSpend(await estimateMicros(tier, prompt.length, maxTokens), share))) return false;
   return budget.canSpend(estimateTokens(prompt, maxTokens));
 }
 
 /** Structured, quote-verified enrichment of a captured decision; null means "store it unenriched". */
-export async function enrichDecision(c: DecisionCandidate): Promise<EnrichedDecision | null> {
+export async function enrichDecision(
+  c: DecisionCandidate,
+  opts: { background?: boolean } = {},
+): Promise<EnrichedDecision | null> {
   const p = buildEnrichPrompt(c);
-  const raw = await completeJson('enrich', 'haiku', p.system, p.user, ENRICH_MAX_OUTPUT_TOKENS, EnrichedDecision);
+  const raw = await completeJson('enrich', 'haiku', p.system, p.user, ENRICH_MAX_OUTPUT_TOKENS, EnrichedDecision, opts);
   return raw && finalizeEnrichment(raw, p.source, c);
 }
 
