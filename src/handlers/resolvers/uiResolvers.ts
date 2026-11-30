@@ -27,6 +27,13 @@ import { changeDecisionStatus, supersedeDecision } from '../../ui-api/lifecycle'
 import { enqueueGuard } from '../../guard/queue';
 import { guardDeps } from './guardWiring';
 import { adminAllowed } from '../../ui-api/admin';
+import { getSettings, saveSettings } from '../../platform/settings';
+import { kvGet, kvSet } from '../../platform/kvs';
+import { effectiveCapMicros } from '../../intelligence/spend';
+import { developerCapUsd, parseBackfillKey, validateSettingsForm, type SettingsForm } from '../../ui-api/adminSettings';
+import { PURGE_CONFIRM_WORD, PURGE_STATUS_KEY, PurgeStatus, purgeRunning } from '../../ui-api/purge';
+import { getBackfillStatus, startBackfill } from '../consumers/backfillConsumer';
+import { maintenanceQueue } from '../triggers/lifecycle';
 
 const resolver = new Resolver();
 const fail = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
@@ -318,6 +325,96 @@ resolver.define('getMyWorkDecisions', async ({ context }) => {
     return fail('MY_WORK_FAILED', 'Could not check your work items.');
   }
 });
+
+// Admin settings editor: current values plus the developer cap and the effective cap (USD) for the form hints.
+const capsFor = (adminCap: number | undefined) => ({
+  developerCapUsd: developerCapUsd(process.env.PRECEDENT_AI_CAP_USD),
+  effectiveCapUsd: effectiveCapMicros(process.env.PRECEDENT_AI_CAP_USD, adminCap) / 1e6,
+});
+resolver.define(
+  'getAdminSettings',
+  adminOnly(async () => {
+    const settings = await getSettings();
+    return { ok: true, data: { settings, ...capsFor(settings.aiSpendCapUsd) } };
+  }),
+);
+// Field errors come back as data ({ok:true, data:{errors}}); nothing is saved while any field is invalid.
+resolver.define(
+  'saveAdminSettings',
+  adminOnly(async ({ payload }) => {
+    const form = payload as SettingsForm;
+    const result = validateSettingsForm(form, developerCapUsd(process.env.PRECEDENT_AI_CAP_USD), await getSettings());
+    if (!result.ok) return { ok: true, data: { saved: false, errors: result.errors } };
+    const settings = await saveSettings(result.settings);
+    log.info('admin.settings.saved', {
+      spaces: settings.captureSpaces.length,
+      projects: settings.guardProjects.length,
+    });
+    return { ok: true, data: { saved: true, errors: {}, settings, ...capsFor(settings.aiSpendCapUsd) } };
+  }),
+);
+
+// Live setup checks: Confluence reachable by the app, and whether any decision is stored.
+resolver.define(
+  'getSetupStatus',
+  adminOnly(async () => {
+    const confluence = await api
+      .asApp()
+      .requestConfluence(route`/wiki/api/v2/spaces?limit=1`, { headers: { Accept: 'application/json' } })
+      .then((r) => r.ok)
+      .catch(() => false);
+    const decisions = await forgeDb
+      .query<{ n: number | string }>('SELECT COUNT(*) AS n FROM decisions')
+      .then((rows) => Number(rows[0]?.n ?? 0))
+      .catch(() => null);
+    return { ok: true, data: { confluence, decisions } };
+  }),
+);
+
+const backfillArgs = (payload: unknown) => {
+  const p = (payload ?? {}) as { target?: unknown; key?: unknown };
+  const target = p.target === 'space' ? ('space' as const) : p.target === 'project' ? ('project' as const) : null;
+  const key = target && typeof p.key === 'string' ? parseBackfillKey(target, p.key) : null;
+  return target && key ? { target, key } : null;
+};
+resolver.define(
+  'startAdminBackfill',
+  adminOnly(async ({ payload }) => {
+    const a = backfillArgs(payload);
+    if (!a) return fail('INVALID_KEY', 'Enter a valid space or project key.');
+    const s = await startBackfill(a.target, a.key).catch(() => null);
+    return s ? { ok: true, data: s } : fail('NOT_ALLOWED', 'This space is not in the captured spaces.');
+  }),
+);
+resolver.define(
+  'getAdminBackfillStatus',
+  adminOnly(async ({ payload }) => {
+    const a = backfillArgs(payload);
+    if (!a) return fail('INVALID_KEY', 'Enter a valid space or project key.');
+    return { ok: true, data: await getBackfillStatus(a.target, a.key) };
+  }),
+);
+
+// Purge of all Precedent data: typed confirmation, then a self-re-enqueueing maintenance job.
+resolver.define(
+  'startPurge',
+  adminOnly(async ({ payload }) => {
+    if ((payload as { confirm?: unknown } | undefined)?.confirm !== PURGE_CONFIRM_WORD)
+      return fail('NOT_CONFIRMED', 'Type DELETE to confirm.');
+    if (purgeRunning(await kvGet(PURGE_STATUS_KEY, PurgeStatus), Date.now()))
+      return fail('PURGE_RUNNING', 'A deletion is already running.');
+    const at = new Date().toISOString();
+    const status: PurgeStatus = { state: 'running', startedAt: at, updatedAt: at, deleted: 0 };
+    await kvSet(PURGE_STATUS_KEY, status);
+    await maintenanceQueue.push({ body: { kind: 'purge' } });
+    log.info('purge.started', {});
+    return { ok: true, data: status };
+  }),
+);
+resolver.define(
+  'getPurgeStatus',
+  adminOnly(async () => ({ ok: true, data: await kvGet(PURGE_STATUS_KEY, PurgeStatus) })),
+);
 
 export const uiResolver = resolver.getDefinitions();
 
