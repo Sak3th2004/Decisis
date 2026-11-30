@@ -2,14 +2,17 @@ import { z } from 'zod';
 import { Alternative, Polarity, Scope } from './decision';
 import { Verdict } from './guard';
 
-/** Enrichment output. Every quote must be verified against the source; unverifiable fields become null. */
+/**
+ * Enrichment output. Every quote must be verified against the source; unverifiable fields become null.
+ * Models often omit a field they would set to null, so nullable fields default to null instead of failing the answer.
+ */
 export const EnrichedDecision = z.object({
   title: z.string().min(1).max(120),
-  rationale: z.string().nullable(),
-  rationaleQuote: z.string().nullable(),
-  alternatives: z.array(Alternative).max(5),
+  rationale: z.string().nullable().default(null),
+  rationaleQuote: z.string().nullable().default(null),
+  alternatives: z.array(Alternative).max(5).default([]),
   scope: Scope,
-  ownerHint: z.string().nullable(),
+  ownerHint: z.string().nullable().default(null),
   predicates: z
     .array(
       z.object({
@@ -17,7 +20,7 @@ export const EnrichedDecision = z.object({
         subject: z.string().min(1),
         subjectTerms: z.array(z.string()).max(12),
         actionTerms: z.array(z.string()).max(12),
-        conditionText: z.string().nullable(),
+        conditionText: z.string().nullable().default(null),
         quote: z.string().min(1),
       }),
     )

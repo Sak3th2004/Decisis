@@ -165,11 +165,15 @@ export async function completeJson<T>(
 ): Promise<T | null> {
   const tool = answerTool(schema);
   try {
-    return await completeJsonWith(schema, async (repair) => {
-      const prompt = repair ? `${user}\n\n${repair}` : user;
-      const r = await chatWithinCaps(purpose, tier, system, prompt, maxTokens, opts.background === true, tool);
-      return r?.text ?? null;
-    });
+    return await completeJsonWith(
+      schema,
+      async (repair) => {
+        const prompt = repair ? `${user}\n\n${repair}` : user;
+        const r = await chatWithinCaps(purpose, tier, system, prompt, maxTokens, opts.background === true, tool);
+        return r?.text ?? null;
+      },
+      (error, attempt) => log.warn('llm.json.invalid', { purpose, attempt, error }),
+    );
   } catch (e) {
     log.error('llm.call.failed', { purpose, message: e instanceof Error ? e.message : String(e) });
     return null;

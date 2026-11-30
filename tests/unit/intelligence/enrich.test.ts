@@ -154,3 +154,25 @@ describe('cleanSearchTerms', () => {
     expect(cleanSearchTerms(Array.from({ length: 50 }, (_, i) => `term ${i}`))).toHaveLength(SEARCH_TERMS_MAX);
   });
 });
+
+describe('EnrichedDecision (model output)', () => {
+  it('reads omitted nullable fields as null instead of rejecting the answer (measured: models omit them)', () => {
+    const r = EnrichedDecision.parse({
+      title: 'Versioned public APIs',
+      scope: { projects: [], spaces: [], components: [], labels: [], global: false },
+      alternatives: [{ option: 'Header versioning' }],
+      predicates: [
+        {
+          polarity: 'MUST',
+          subject: 'public API',
+          subjectTerms: [],
+          actionTerms: [],
+          quote: 'carry their major version',
+        },
+      ],
+    });
+    expect(r).toMatchObject({ rationale: null, rationaleQuote: null, ownerHint: null, searchTerms: [] });
+    expect(r.alternatives[0]).toEqual({ option: 'Header versioning', reasonRejected: null, quote: null });
+    expect(r.predicates[0]!.conditionText).toBeNull();
+  });
+});

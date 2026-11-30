@@ -62,8 +62,10 @@ describe('completeJson', () => {
 
   it('fails closed after two invalid replies', async () => {
     const f = calls(['nope', 'still nope', '{"status":"ok","n":3}']);
-    expect(await completeJson(S, f.call)).toBeNull();
+    const reasons: [string, number][] = [];
+    expect(await completeJson(S, f.call, (e, attempt) => reasons.push([e, attempt]))).toBeNull();
     expect(f.seen).toHaveLength(2);
+    expect(reasons.map(([, a]) => a)).toEqual([1, 2]); // each rejection is reported, so failures are visible in logs
   });
 
   it('returns null without retrying when no call could be made', async () => {
