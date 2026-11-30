@@ -1,5 +1,5 @@
-// Resolver logic for the Jira issue panel (Decision Guard). The guard pipeline and every Forge call are injected,
-// so this runs against the in-memory database in tests and does not import the guard modules directly.
+// Resolver logic for the Jira issue panel (Decision Guard). The guard pipeline's effects and every Forge call are
+// injected, so this runs against the in-memory database in tests (only the pure text hash is imported).
 import {
   IssueKeyInput,
   ResolveConflictInput,
@@ -13,6 +13,7 @@ import type { Db } from '../db/db';
 import { ConflictsRepo, type ConflictRow } from '../db/conflicts';
 import { DecisionsRepo } from '../db/decisions';
 import { S } from '../frontend/strings';
+import { workItemHash } from '../guard/pipeline';
 import { log } from '../platform/log';
 import type { GuardItem, IssueGuard } from './types';
 
@@ -20,12 +21,16 @@ import type { GuardItem, IssueGuard } from './types';
 export interface GuardDeps {
   /** Validated state transition + timeline event. May throw (an error `code` of ILLEGAL_TRANSITION, STATE_CONFLICT or NOT_FOUND is shown as such). */
   applyResolution(db: Db, cmd: ResolutionCommand): Promise<unknown>;
-  /** Past exceptions to a decision, most similar first. `decisionId` is the decision's internal id (uuid). */
+  /**
+   * Past exceptions to a decision, most similar first. `decisionId` is the decision's internal id (uuid); only
+   * notes on work items `canViewIssue` confirms are returned.
+   */
   findPrecedents(
     db: Db,
     decisionId: string,
     workItemText: string,
-    excludeIssueKey?: string | null,
+    excludeIssueKey: string | null,
+    canViewIssue: (issueKey: string) => Promise<boolean>,
   ): Promise<PrecedentEntry[]>;
   enqueueGuard(issueKey: string, reason: 'recheck'): Promise<unknown>;
 }
@@ -50,6 +55,8 @@ export interface PanelEnv {
   registerPath: string;
   /** Can the caller view at least one source of this decision? Hidden decisions are never shown. */
   canSeeDecision: (decisionId: string) => Promise<boolean>;
+  /** Can the caller view this work item? Precedent notes from items they cannot open are never shown. */
+  canViewIssue: (issueKey: string) => Promise<boolean>;
   aiLimited: () => Promise<boolean>;
   now?: () => Date;
 }
@@ -77,24 +84,38 @@ export async function getIssueGuard(
     const issue = await jira.readIssue(issueKey);
     if (!issue) return err('FORBIDDEN', S.guardForbidden);
 
-    // Latest evaluation per decision (a decision is re-evaluated when the work item or the decision changes).
-    const rows = (await new ConflictsRepo(db).listByIssue(issueKey)).sort((a, b) =>
-      b.createdAt.localeCompare(a.createdAt),
+    // A decision is re-evaluated when the work item or the decision changes. Only the evaluation of the current
+    // text against the current decision version is live; older ones are history (closed conflicts only).
+    const all = await new ConflictsRepo(db).listByIssue(issueKey);
+    const decisions = new Map(
+      (await new DecisionsRepo(db).getByIds([...new Set(all.map((r) => r.decisionId))])).map((d) => [d.id, d]),
+    );
+    const hash = workItemHash(issue.text);
+    const isCurrent = (r: ConflictRow) =>
+      r.issueTextHash === hash && r.decisionVersion === decisions.get(r.decisionId)?.version;
+    const current = new Set(all.filter(isCurrent).map((r) => r.id));
+    // per decision: its current evaluation when there is one, else its latest closed conflict
+    const rows = [...all].sort(
+      (a, b) => Number(current.has(b.id)) - Number(current.has(a.id)) || b.createdAt.localeCompare(a.createdAt),
     );
     const seen = new Set<string>();
-    const latest = rows.filter((r) => !seen.has(r.decisionId) && seen.add(r.decisionId));
-    const shown = latest.filter((r) => r.verdict === 'CONFLICT' || r.verdict === 'RELATED');
-    const decisions = new Map(
-      (await new DecisionsRepo(db).getByIds([...new Set(shown.map((r) => r.decisionId))])).map((d) => [d.id, d]),
+    const shown = rows.filter(
+      (r) =>
+        (current.has(r.id)
+          ? r.verdict === 'CONFLICT' || r.verdict === 'RELATED'
+          : r.verdict === 'CONFLICT' && r.state !== 'OPEN') &&
+        !seen.has(r.decisionId) &&
+        seen.add(r.decisionId),
     );
+    const live = (i: GuardItem) => current.has(i.id) && i.verdict === 'CONFLICT' && OPEN_STATES.has(i.state);
 
     const toItem = async (r: ConflictRow): Promise<GuardItem | null> => {
       const d = decisions.get(r.decisionId);
       // a restricted source page must not leak its decision quote through the issue panel
       if (!d || !(await env.canSeeDecision(d.id))) return null;
-      const open = r.verdict === 'CONFLICT' && OPEN_STATES.has(r.state);
+      const open = current.has(r.id) && r.verdict === 'CONFLICT' && OPEN_STATES.has(r.state);
       const precedents = open
-        ? await guard.findPrecedents(db, d.id, issue.text, issueKey).catch((e: unknown) => {
+        ? await guard.findPrecedents(db, d.id, issue.text, issueKey, env.canViewIssue).catch((e: unknown) => {
             log.warn('ui.guard.precedents.failed', { ref: d.ref, message: message(e) });
             return [];
           })
@@ -126,10 +147,10 @@ export async function getIssueGuard(
 
     const now = (env.now ?? (() => new Date()))().getTime();
     const changed = Date.parse(issue.updated);
-    const checking = latest.length === 0 && Number.isFinite(changed) && now - changed < CHECKING_WINDOW_MS;
+    const checking = current.size === 0 && Number.isFinite(changed) && now - changed < CHECKING_WINDOW_MS;
     return ok({
-      conflicts: items.filter((i) => i.verdict === 'CONFLICT' && OPEN_STATES.has(i.state)),
-      resolved: items.filter((i) => i.verdict === 'CONFLICT' && !OPEN_STATES.has(i.state)),
+      conflicts: items.filter(live),
+      resolved: items.filter((i) => i.verdict === 'CONFLICT' && !live(i)),
       related: items.filter((i) => i.verdict === 'RELATED'),
       checking,
       aiLimited: await env.aiLimited().catch(() => false),

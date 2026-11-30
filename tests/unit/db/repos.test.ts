@@ -313,4 +313,30 @@ describe('ConflictsRepo', () => {
     });
     expect(await repo.getById('missing')).toBeNull();
   });
+
+  it('rewrites the verdict of an OPEN evaluation in place, never a handled one, without events', async () => {
+    const repo = new ConflictsRepo(db);
+    const { conflict } = await repo.upsertEvaluation(evaluation({ verdict: 'RELATED', verified: false }));
+    const verdict = {
+      verdict: 'CONFLICT' as const,
+      confidence: 0.9,
+      verified: true,
+      decisionQuote: 'retire the SOAP gateway',
+      workItemQuote: 'add a SOAP endpoint',
+      explanation: 'Verified by the AI comparison',
+    };
+    const updated = await repo.updateVerdict(conflict.id, verdict, new Date(Date.UTC(2026, 10, 2)));
+    expect(updated).toMatchObject({ id: conflict.id, state: 'OPEN', ...verdict });
+    expect(updated!.updatedAt).toBe('2026-11-02T00:00:00.000Z');
+    await repo.transition(
+      conflict.id,
+      'OPEN',
+      { state: 'DISMISSED', resolvedBy: 'a', resolutionNote: null },
+      'DISMISSED',
+    );
+    expect(await repo.updateVerdict(conflict.id, { ...verdict, verdict: 'ALIGNED' })).toBeNull();
+    expect(await repo.getById(conflict.id)).toMatchObject({ verdict: 'CONFLICT', state: 'DISMISSED' });
+    expect(await repo.updateVerdict('missing', verdict)).toBeNull();
+    expect((await events.listByDecision('d1')).map((e) => e.type)).toEqual(['DISMISSED']);
+  });
 });

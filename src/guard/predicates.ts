@@ -148,6 +148,8 @@ interface Compiled {
   condition: string[];
   /** distinct subject terms that must occur before the subject counts as mentioned */
   minHits: number;
+  /** subject stems the decision writes as names (RabbitMQ, Safari, SAML): one of them near an action is enough */
+  named: ReadonlySet<string>;
   quote: string;
 }
 
@@ -163,6 +165,7 @@ function compile(p: GuardPredicate): Compiled {
     actions: expand(own.length || !forbids(p.polarity) ? own : [stem('use')]),
     condition: p.conditionText ? terms(p.conditionText) : [],
     minHits: 1,
+    named: new Set(),
     quote: p.quote,
   };
 }
@@ -226,6 +229,26 @@ function occurrences(s: Tok[], subjects: string[][]): Map<number, number[]> {
   return out;
 }
 
+/**
+ * Is the subject really at p? Enough distinct subject terms (minHits) within the action window, in the same
+ * sentence, or one term the decision writes as a name.
+ */
+function subjectAt(s: Tok[], occ: Map<number, number[]>, p: number, c: Compiled): boolean {
+  const sameSentence = (q: number) => s.slice(Math.min(p, q), Math.max(p, q)).every((t) => t.w !== SENTENCE);
+  const near = [...occ].filter(([, at]) => at.some((q) => Math.abs(q - p) <= ACTION_WINDOW && sameSentence(q)));
+  return near.length >= c.minHits || near.some(([ti]) => c.subjects[ti]!.every((w) => c.named.has(w)));
+}
+
+/** Stems the statement writes with a capital letter other than at the start of a sentence (product names). */
+function namedStems(statement: string): Set<string> {
+  const s = wordStream(statement);
+  return new Set(
+    s
+      .filter((t, i) => i > 0 && s[i - 1]!.w !== SENTENCE && /\p{Lu}/u.test(statement.slice(t.start, t.end)))
+      .map((t) => t.w),
+  );
+}
+
 /** The sentence around token p, verbatim from the text (≤ 240 chars). */
 function sentenceAt(text: string, s: Tok[], p: number): string {
   let a = p;
@@ -266,7 +289,10 @@ function evaluateOne(c: Compiled, s: Tok[], text: string): PredicateEvaluation {
   for (const p of [...new Set([...occ.values()].flat())].sort((a, b) => a - b)) {
     const act = actionsNear(s, p, c.actions, subjectWords);
     let kind: EvidenceKind;
-    if (forbidding) {
+    // a bag-of-words subject only pulls against the decision where enough of its words meet: scattered generic
+    // words ("team" in the summary, "share" in the description) are a mention, never a violation
+    if (!subjectAt(s, occ, p, c)) kind = 'mention';
+    else if (forbidding) {
       if (cueBefore(s, p, COMPLY_CUES, c.actions)) kind = 'alignment';
       else if (act.free) kind = 'violation';
       else kind = act.neg ? 'alignment' : 'mention';
@@ -384,6 +410,7 @@ export function checkDecision(
   text: string,
 ): PredicateEvaluation {
   if (decision.predicates.length > 0) return evaluatePredicates(decision.predicates, text);
+  const named = namedStems(decision.statement);
   return evaluateCompiled(
     // derived terms are already stems; the sentence itself is only the quote
     derivePredicates(decision.statement).map((p) => ({
@@ -392,6 +419,7 @@ export function checkDecision(
       actions: expand(p.actionTerms.length || !forbids(p.polarity) ? p.actionTerms : [stem('use')]),
       condition: p.conditionText ? terms(p.conditionText) : [],
       minHits: derivedMinHits(p),
+      named,
       quote: p.quote,
     })),
     text,

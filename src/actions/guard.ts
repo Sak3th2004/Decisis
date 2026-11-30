@@ -8,15 +8,14 @@ import type {
 } from '../contracts';
 import { ConflictsRepo } from '../db/conflicts';
 import { DecisionsRepo } from '../db/decisions';
-import { runGuard } from '../guard/pipeline';
+import { runGuard, type GuardResult } from '../guard/pipeline';
 import { isError, loadVisible, type ActionContext } from './decisions';
 import { actionError, type ActionError } from './limits';
 
 /** Adjudication time inside the 8 s action budget. */
 const GUARD_BUDGET_MS = 5_000;
 
-const UNVERIFIED_NOTE =
-  'Some findings are unverified (AI comparison unavailable or its spend cap reached): treat them as possible conflicts.';
+const NOT_APPROVAL = 'This is not an approval: only recorded decisions can be checked.';
 
 async function visibleFindings(ctx: ActionContext, findings: FindingWithPrecedents[]) {
   const shown: FindingWithPrecedents[] = [];
@@ -29,16 +28,33 @@ async function visibleFindings(ctx: ActionContext, findings: FindingWithPreceden
   return { shown, hidden };
 }
 
-function notesFor(findings: FindingWithPrecedents[], hidden: number): string[] {
+/**
+ * What the check covered. `verified` holds only when every finding shown is AI-verified, or when no decision was
+ * close enough to compare at all; anything that limited the check is named in the notes.
+ */
+function assess(result: GuardResult, shown: FindingWithPrecedents[], hidden: number, ai: boolean) {
+  const limits: string[] = [];
+  const unverified = shown.some((f) => !f.verified);
+  if (result.stats.deterministic || (!ai && unverified))
+    limits.push(ai ? 'AI comparison unavailable or its budget reached' : 'AI comparison unavailable');
+  else if (unverified) limits.push('some AI findings could not be checked against their sources');
+  if (hidden) limits.push(`${hidden} related decision(s) hidden because you cannot view their sources`);
   const notes: string[] = [];
-  if (hidden) notes.push(`${hidden} related decision(s) are not shown because you cannot view their sources.`);
-  if (findings.some((f) => !f.verified)) notes.push(UNVERIFIED_NOTE);
-  return notes;
+  if (limits.length)
+    notes.push(`Check was limited (${limits.join('; ')}): treat unverified findings as possible conflicts.`);
+  else if (!shown.length)
+    notes.push(
+      result.stats.candidates
+        ? `No applicable decision found in a completed check: ${result.stats.candidates} candidate decision(s) were compared and none apply. ${NOT_APPROVAL}`
+        : `No applicable decision found in a completed check: no recorded decision is close enough to compare. ${NOT_APPROVAL}`,
+    );
+  const verified = shown.length ? shown.every((f) => f.verified) : result.stats.candidates === 0 && hidden === 0;
+  return { verified, notes };
 }
 
 export async function checkProposalAction(input: CheckProposalInput, ctx: ActionContext): Promise<CheckProposalOutput> {
   const result = await runGuard(
-    { db: ctx.db, adjudicate: ctx.adjudicate },
+    { db: ctx.db, adjudicate: ctx.adjudicate, canViewIssue: ctx.visibility.canSeeIssue },
     { issueKey: null, text: input.text, project: input.project ?? null },
     { mode: 'dryRun', budgetMs: GUARD_BUDGET_MS },
   );
@@ -47,8 +63,7 @@ export async function checkProposalAction(input: CheckProposalInput, ctx: Action
   return {
     verdict: conflicts.length ? 'CONFLICT' : shown.some((f) => f.verdict === 'RELATED') ? 'RELATED' : 'CLEAR',
     findings: shown,
-    verified: shown.every((f) => f.verified),
-    notes: [...notesFor(shown, hidden), ...(shown.length ? [] : ['No recorded decision applies to this proposal.'])],
+    ...assess(result, shown, hidden, ctx.adjudicate !== null),
   };
 }
 
@@ -61,20 +76,21 @@ export async function decisionsForWorkItemAction(
   if (!issue) return actionError('NOT_FOUND', `${input.issueKey} was not found, or you do not have access to it.`);
 
   const result = await runGuard(
-    { db: ctx.db, adjudicate: ctx.adjudicate },
+    { db: ctx.db, adjudicate: ctx.adjudicate, canViewIssue: ctx.visibility.canSeeIssue },
     { issueKey: input.issueKey, text: issue.text, project: issue.project, labels: issue.labels },
     { mode: 'dryRun', budgetMs: GUARD_BUDGET_MS },
   );
   const { shown, hidden } = await visibleFindings(ctx, result.findings);
 
-  // Conflicts already raised on this work item and still awaiting a decision from the team.
+  // Conflicts raised on the current text against the current decision version and still awaiting the team.
   const open = await new ConflictsRepo(ctx.db).listByIssue(input.issueKey, ['OPEN', 'SUPERSEDING']);
   const decisions = new Map(
     (await new DecisionsRepo(ctx.db).getByIds([...new Set(open.map((c) => c.decisionId))])).map((d) => [d.id, d]),
   );
   const openConflicts: DecisionsForWorkItemOutput['openConflicts'] = [];
-  for (const c of open.filter((c) => c.verdict === 'CONFLICT')) {
+  for (const c of open.filter((c) => c.verdict === 'CONFLICT' && c.issueTextHash === result.textHash)) {
     const d = decisions.get(c.decisionId);
+    if (d?.version !== c.decisionVersion) continue; // an older version's evaluation is history
     const loaded = d ? await loadVisible(ctx, d.ref) : null;
     if (!d || !loaded || isError(loaded)) continue;
     openConflicts.push({
@@ -90,5 +106,6 @@ export async function decisionsForWorkItemAction(
       state: c.state,
     });
   }
-  return { issueKey: input.issueKey, findings: shown, openConflicts, notes: notesFor(shown, hidden) };
+  const { notes } = assess(result, shown, hidden, ctx.adjudicate !== null);
+  return { issueKey: input.issueKey, findings: shown, openConflicts, notes };
 }

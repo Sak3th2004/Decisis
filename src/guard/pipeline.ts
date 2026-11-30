@@ -3,8 +3,9 @@
 import { createHash } from 'node:crypto';
 import type { AdjudicationResult, Adjudicator, DecisionRecord, FindingWithPrecedents, Verdict } from '../contracts';
 import { ConflictsRepo, type ConflictRow } from '../db/conflicts';
-import type { Db } from '../db/db';
-import { DecisionsRepo } from '../db/decisions';
+import { DbError, type Db } from '../db/db';
+import { DecisionsRepo, type DecisionRow } from '../db/decisions';
+import { EventsRepo } from '../db/events';
 import { LinksRepo } from '../db/links';
 import { PredicatesRepo } from '../db/predicates';
 import { normalizeText } from '../intelligence/quote';
@@ -17,6 +18,11 @@ export interface GuardDeps {
   db: Db;
   /** null = deterministic mode (no LLM, budget spent, or not wired) */
   adjudicate: Adjudicator | null;
+  /**
+   * Can the caller view this work item? Precedent notes come from other work items, so without this check
+   * (the app-context consumer) no precedents are attached at all.
+   */
+  canViewIssue?: (issueKey: string) => Promise<boolean>;
   now?: () => Date;
   thresholds?: Thresholds;
 }
@@ -66,6 +72,9 @@ interface Fused {
 
 export const textHash = (text: string) => createHash('sha256').update(normalizeText(text)).digest('hex');
 
+/** The hash an evaluation is stored under: the guard reads (and hashes) at most textMaxChars of the text. */
+export const workItemHash = (text: string, t: Thresholds = THRESHOLDS) => textHash(text.slice(0, t.textMaxChars));
+
 const round3 = (n: number) => Math.round(Math.min(Math.max(n, 0), 1) * 1000) / 1000;
 
 const DETERMINISTIC_EXPLANATION: Record<string, string> = {
@@ -75,6 +84,7 @@ const DETERMINISTIC_EXPLANATION: Record<string, string> = {
     'Possibly related (not verified): the work item seems to skip or remove something this decision requires.',
   alignment: 'Related (not verified): the work item touches this decision and appears to follow it.',
   mention: 'Related (not verified): the work item touches the subject of this decision.',
+  none: 'Not related any more (not verified): the work item no longer touches this decision.',
 };
 
 /**
@@ -84,7 +94,14 @@ const DETERMINISTIC_EXPLANATION: Record<string, string> = {
  */
 export function fuseVerdict(
   res: AdjudicationResult | null,
-  c: { bm25Norm: number; pre: number; ev: PredicateEvaluation; statement: string },
+  c: {
+    bm25Norm: number;
+    pre: number;
+    ev: PredicateEvaluation;
+    statement: string;
+    /** re-judging a conflict already raised on this work item (it may sit below the retrieval cut) */
+    recheck?: boolean;
+  },
   t: Thresholds = THRESHOLDS,
 ): Fused {
   if (res) {
@@ -100,16 +117,22 @@ export function fuseVerdict(
     };
   }
   const ev = c.ev.evidence;
-  const conflict = c.ev.tension >= t.deterministicTension && c.bm25Norm >= t.deterministicMinBm25;
+  // a raised conflict is judged on the text alone: retrieval closeness decides whether to look, not the verdict
+  const conflict = c.ev.tension >= t.deterministicTension && (c.recheck || c.bm25Norm >= t.deterministicMinBm25);
+  // a re-check the text no longer even brings to the prefilter is unrelated, not a vague mention
+  const gone = !conflict && c.recheck && c.pre < t.prefilterMin;
   return {
-    verdict: conflict ? 'CONFLICT' : 'RELATED',
+    verdict: conflict ? 'CONFLICT' : gone ? 'UNRELATED' : 'RELATED',
     confidence: round3(c.pre),
     verified: false,
     decisionQuote: ev?.decisionQuote ?? c.statement,
     workItemQuote: ev?.workItemQuote ?? '',
-    explanation: DETERMINISTIC_EXPLANATION[ev?.kind ?? 'mention']!,
+    explanation: DETERMINISTIC_EXPLANATION[gone ? 'none' : (ev?.kind ?? 'mention')]!,
   };
 }
+
+// marks a stored verdict as a deterministic guess (these strings are only ever written by fuseVerdict)
+const DETERMINISTIC = new Set(Object.values(DETERMINISTIC_EXPLANATION));
 
 const fromRow = (r: ConflictRow): Fused => ({
   verdict: r.verdict,
@@ -130,74 +153,93 @@ export async function runGuard(deps: GuardDeps, input: GuardInput, opts: GuardOp
   const deadline = Date.now() + (opts.budgetMs ?? t.budgetMs[opts.mode]);
 
   const text = input.text.slice(0, t.textMaxChars);
-  const hash = textHash(text);
+  const hash = workItemHash(text, t);
   const result: GuardResult = {
     textHash: hash,
     findings: [],
     raised: [],
     stats: { retrieved: 0, candidates: 0, adjudicated: 0, reused: 0, deterministic: 0 },
   };
-  if (!text.trim()) return result;
-
-  // ACCEPTED only: superseded, deprecated and proposed decisions never raise conflicts.
-  const hits = await searchDecisions(deps.db, {
-    text,
-    statuses: ['ACCEPTED'],
-    scope: { project: input.project ?? null, labels: input.labels ?? [] },
-    limit: t.topK,
-  });
-  result.stats.retrieved = hits.length;
-  const top = hits[0]?.score ?? 0;
-  if (top <= 0) return result;
-
-  const predicates = await new PredicatesRepo(deps.db).listByDecisions(hits.map((h) => h.decision.id));
-  const candidates = hits
-    .map((h) => {
-      const bm25Norm = h.score / top;
-      const ev = checkDecision(
-        { statement: h.decision.statement, predicates: predicates.filter((p) => p.decisionId === h.decision.id) },
-        text,
-      );
-      return { hit: h, bm25Norm, ev, pre: t.weights.bm25 * bm25Norm + t.weights.predicate * ev.tension };
-    })
-    .filter((c) => c.bm25Norm >= t.retrievalMin && c.pre >= t.prefilterMin)
-    .sort((a, b) => b.pre - a.pre)
-    .slice(0, maxAdj);
-  result.stats.candidates = candidates.length;
-
   const decisions = new DecisionsRepo(deps.db);
   const conflicts = new ConflictsRepo(deps.db);
   const links = new LinksRepo(deps.db);
   const stored = input.issueKey ? await conflicts.listByIssue(input.issueKey) : [];
+  // persist: every decision with an OPEN conflict from an earlier text is judged again on this one
+  const recheck = new Set(
+    persist
+      ? stored
+          .filter((r) => r.state === 'OPEN' && r.verdict === 'CONFLICT' && r.issueTextHash !== hash)
+          .map((r) => r.decisionId)
+      : [],
+  );
+  const candidates = await findCandidates(deps.db, text, input, t, maxAdj, result.stats, recheck);
+  /** decision id → what this run found, for closing stale conflicts */
+  const evaluated = new Map<string, Judged>();
 
   for (const c of candidates) {
-    const d = c.hit.decision;
+    const d = c.decision;
     const record = await decisions.getRecord(d.id);
     if (!record) continue; // deleted between search and now
     const previous = stored.find(
       (r) => r.decisionId === d.id && r.decisionVersion === d.version && r.issueTextHash === hash,
     );
+    // cost control: one evaluation per (decision version, text), except that a deterministic guess is judged
+    // again once the AI is available; a row a human has handled stays as it is
+    const retry =
+      previous?.state === 'OPEN' && !previous.verified && DETERMINISTIC.has(previous.explanation) && !!deps.adjudicate;
+    const res =
+      !previous || retry
+        ? await adjudicateWithin(deps.adjudicate, record, input.issueKey, text, deadline, t.perCallMs)
+        : null;
+    if (res) result.stats.adjudicated++;
+
     let fused: Fused;
     let row: ConflictRow | null = previous ?? null;
-    if (previous) {
-      fused = fromRow(previous); // cost control: one evaluation per (decision version, text)
+    let fresh = false; // a new or rewritten evaluation: links (and the one-time raise) follow it
+    if (previous && !res) {
+      fused = fromRow(previous);
       result.stats.reused++;
     } else {
-      const res = await adjudicateWithin(deps.adjudicate, record, input.issueKey, text, deadline, t.perCallMs);
-      if (res) result.stats.adjudicated++;
-      else result.stats.deterministic++;
+      if (!res) result.stats.deterministic++;
       fused = fuseVerdict(res, { ...c, statement: d.statement }, t);
-      if (persist) {
+      if (persist && previous) {
+        row = await conflicts.updateVerdict(previous.id, fused, now());
+        fresh = row !== null;
+        if (!row) {
+          // handled by a human meanwhile: their row stands
+          row = previous;
+          fused = fromRow(previous);
+        }
+      } else if (persist) {
         ({ conflict: row } = await conflicts.upsertEvaluation(
           { decisionId: d.id, decisionVersion: d.version, issueKey: input.issueKey!, issueTextHash: hash, ...fused },
           now(),
         ));
+        fresh = true;
       }
     }
+    if (persist && row && row.state === 'RESOLVED' && row.resolvedBy === null && fused.verdict === 'CONFLICT') {
+      // the text is back to one whose conflict the guard closed on its own: it applies again
+      row = await conflicts
+        .transition(
+          row.id,
+          'RESOLVED',
+          { state: 'OPEN', resolvedBy: null, resolutionNote: null },
+          'STATUS_CHANGED',
+          now(),
+        )
+        .catch(ignoreStale(row));
+    }
+    evaluated.set(d.id, {
+      version: d.version,
+      conflict: fused.verdict === 'CONFLICT',
+      // an AI answer that could not be verified is not enough to close a raised conflict
+      clear: fused.verdict !== 'CONFLICT' && (fused.verified || DETERMINISTIC.has(fused.explanation)),
+    });
     if (fused.verdict === 'UNRELATED') continue;
 
     const url = record.sources[0]?.url ?? '';
-    if (persist && row && !previous) {
+    if (persist && row && fresh) {
       const relation = fused.verdict === 'CONFLICT' ? 'CONFLICTS' : 'MENTIONS';
       const linked = await links.add(
         { decisionId: d.id, targetType: 'JIRA_ISSUE', targetRef: input.issueKey!, relation },
@@ -205,6 +247,8 @@ export async function runGuard(deps: GuardDeps, input: GuardInput, opts: GuardOp
         now(),
       );
       if (linked && relation === 'CONFLICTS') {
+        // a new row recorded CONFLICT_RAISED itself; a rewritten one raises here, once per (work item, decision)
+        if (previous) await raisedEvent(deps.db, row, now());
         result.raised.push({
           conflictId: row.id,
           decisionId: d.id,
@@ -218,8 +262,8 @@ export async function runGuard(deps: GuardDeps, input: GuardInput, opts: GuardOp
     }
 
     const precedents =
-      fused.verdict === 'CONFLICT' || fused.verdict === 'RELATED'
-        ? await findPrecedents(deps.db, d.id, text, input.issueKey)
+      deps.canViewIssue && (fused.verdict === 'CONFLICT' || fused.verdict === 'RELATED')
+        ? await findPrecedents(deps.db, d.id, text, input.issueKey, deps.canViewIssue)
         : [];
     result.findings.push({
       decisionId: d.ref,
@@ -229,7 +273,107 @@ export async function runGuard(deps: GuardDeps, input: GuardInput, opts: GuardOp
       ...(precedents.length ? { precedents } : {}),
     });
   }
+  if (persist) await closeStale(conflicts, stored, hash, evaluated, now());
   return result;
+}
+
+type Candidate = { decision: DecisionRow; bm25Norm: number; ev: PredicateEvaluation; pre: number; recheck: boolean };
+type Judged = { version: number; conflict: boolean; clear: boolean };
+
+/**
+ * Retrieval → predicate tension → fused prefilter; the best `max` candidates. Re-checks (decisions with a raised
+ * conflict on this work item) come first and skip the retrieval cut and the prefilter.
+ */
+async function findCandidates(
+  db: Db,
+  text: string,
+  input: GuardInput,
+  t: Thresholds,
+  max: number,
+  stats: GuardResult['stats'],
+  recheck: ReadonlySet<string>,
+): Promise<Candidate[]> {
+  // ACCEPTED only: superseded, deprecated and proposed decisions never raise conflicts.
+  const hits = text.trim()
+    ? await searchDecisions(db, {
+        text,
+        statuses: ['ACCEPTED'],
+        scope: { project: input.project ?? null, labels: input.labels ?? [] },
+        limit: t.topK,
+      })
+    : [];
+  stats.retrieved = hits.length;
+  const top = hits[0]?.score ?? 0;
+  const missing = [...recheck].filter((id) => !hits.some((h) => h.decision.id === id));
+  const extra = missing.length
+    ? (await new DecisionsRepo(db).getByIds(missing)).filter((d) => d.status === 'ACCEPTED')
+    : [];
+  const pool = [...(top > 0 ? hits : []), ...extra.map((decision) => ({ decision, score: 0 }))];
+  if (pool.length === 0) return [];
+
+  const predicates = await new PredicatesRepo(db).listByDecisions(pool.map((h) => h.decision.id));
+  const scored = pool
+    .map(({ decision, score }) => {
+      const bm25Norm = top > 0 ? score / top : 0;
+      const ev = checkDecision(
+        { statement: decision.statement, predicates: predicates.filter((p) => p.decisionId === decision.id) },
+        text,
+      );
+      const pre = t.weights.bm25 * bm25Norm + t.weights.predicate * ev.tension;
+      return { decision, bm25Norm, ev, pre, recheck: recheck.has(decision.id) };
+    })
+    .sort((a, b) => b.pre - a.pre);
+  const candidates = [
+    ...scored.filter((c) => c.recheck),
+    ...scored.filter((c) => !c.recheck && c.bm25Norm >= t.retrievalMin && c.pre >= t.prefilterMin),
+  ].slice(0, max);
+  stats.candidates = candidates.length;
+  return candidates;
+}
+
+/** A concurrent run (or a human) changed the row first: keep what is stored. */
+const ignoreStale = (row: ConflictRow) => (e: unknown) => {
+  if (e instanceof DbError && e.code === 'STATE_CONFLICT') return row;
+  throw e;
+};
+
+const raisedEvent = (db: Db, row: ConflictRow, now: Date) =>
+  new EventsRepo(db).append(
+    {
+      decisionId: row.decisionId,
+      type: 'CONFLICT_RAISED',
+      actorAccountId: null,
+      payload: { conflictId: row.id, issueKey: row.issueKey, verified: row.verified },
+    },
+    now,
+  );
+
+/**
+ * Closes OPEN conflicts that no longer describe the work item: one from an earlier text, or from an older version
+ * of the decision, once this run has judged the decision again on the current text. It is closed only when that
+ * judgement is a newer CONFLICT (replaced) or a verified / deterministic non-conflict; a decision that was not
+ * judged again (deleted, no longer accepted, over the per-run cap) keeps its conflict open. Rows a human has
+ * handled are never touched, and history is kept.
+ */
+async function closeStale(
+  conflicts: ConflictsRepo,
+  stored: readonly ConflictRow[],
+  hash: string,
+  evaluated: ReadonlyMap<string, Judged>,
+  now: Date,
+): Promise<void> {
+  for (const r of stored) {
+    if (r.state !== 'OPEN' || r.verdict !== 'CONFLICT') continue;
+    const current = evaluated.get(r.decisionId);
+    if (!current || (r.issueTextHash === hash && r.decisionVersion === current.version)) continue;
+    if (!current.conflict && !current.clear) continue;
+    const note = `${r.issueTextHash !== hash ? 'Work item' : 'Decision'} changed; ${
+      current.conflict ? 'replaced by a newer evaluation' : 'no longer conflicts'
+    }.`;
+    await conflicts
+      .transition(r.id, 'OPEN', { state: 'RESOLVED', resolvedBy: null, resolutionNote: note }, 'STATUS_CHANGED', now)
+      .catch(ignoreStale(r));
+  }
 }
 
 /** One adjudication within what is left of the run's budget; any failure means deterministic mode. */
