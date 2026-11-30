@@ -69,6 +69,14 @@ describe('spend guard', () => {
     expect(store.m.get(SPEND_KEY)).toBe(10_000);
   });
 
+  it('background calls stop at their share of the cap, leaving the rest for interactive use', async () => {
+    const guard = createSpendGuard(memory(), async () => 10_000);
+    await guard.record(4_500);
+    expect(await guard.canSpend(500, 0.5)).toBe(true);
+    expect(await guard.canSpend(501, 0.5)).toBe(false);
+    expect(await guard.canSpend(5_500)).toBe(true); // interactive still has the reserve
+  });
+
   it('a zero cap refuses everything', async () => {
     const guard = createSpendGuard(memory(), async () => 0);
     expect(await guard.canSpend(1)).toBe(false);

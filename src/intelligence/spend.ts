@@ -13,6 +13,9 @@ export const FALLBACK_PRICING = { inputCreditsPerMillionTokens: 50, outputCredit
 /** Ceiling when the environment does not set one (judge installs on production use this). */
 export const DEFAULT_CAP_USD = 0.2;
 export const SPEND_KEY = 'spend:total';
+/** Background work (automatic capture/backfill enrichment) may use at most this share of the cap, so the
+ * conflict check, Rovo and MCP — what people actually see — always keep budget. */
+export const BACKGROUND_SHARE = 0.5;
 
 export interface Pricing {
   inputCreditsPerMillionTokens: number;
@@ -48,11 +51,11 @@ export interface SpendStatus {
 export function createSpendGuard(store: KvStore, capMicros: () => Promise<number>) {
   const spent = async () => (await store.get(SPEND_KEY, z.number().nonnegative())) ?? 0;
   return {
-    /** False when a call estimated at `estimateMicros` would push lifetime spend past the cap. */
-    async canSpend(estimateMicros: number): Promise<boolean> {
+    /** False when a call estimated at `estimateMicros` would push lifetime spend past `share` of the cap. */
+    async canSpend(estimateMicros: number, share = 1): Promise<boolean> {
       const [s, cap] = await Promise.all([spent(), capMicros()]);
-      if (s + estimateMicros <= cap) return true;
-      log.warn('llm.spend.cap', { spentMicros: s, capMicros: cap, estimateMicros });
+      if (s + estimateMicros <= cap * share) return true;
+      log.warn('llm.spend.cap', { spentMicros: s, capMicros: cap, estimateMicros, share });
       return false;
     },
     // shortcut: read-modify-write, so parallel consumers can overshoot by about one call (~$0.002);

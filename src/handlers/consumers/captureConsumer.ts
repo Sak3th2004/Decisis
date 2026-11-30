@@ -126,7 +126,12 @@ export async function captureConsumer(event: AsyncEvent): Promise<void> {
   const all = await candidatesFor(job.data, new Date().toISOString());
   if (all === null) return;
   const candidates = all.filter((c) => DecisionCandidate.safeParse(c).success);
-  const summary = await persistCapture(forgeDb, enrichDecision, captureTarget(job.data), candidates);
+  const summary = await persistCapture(
+    forgeDb,
+    (c) => enrichDecision(c, { background: true }), // automatic capture may only use the background share
+    captureTarget(job.data),
+    candidates,
+  );
   log.info('capture.persisted', {
     kind: job.data.kind,
     ref: captureTarget(job.data).productRef,
