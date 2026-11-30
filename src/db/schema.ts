@@ -151,4 +151,14 @@ export const MIGRATIONS: ReadonlyArray<readonly [name: string, ddl: string]> = [
     // decision version the postings were built from: lets the indexer skip duplicate or stale re-index requests
     'ALTER TABLE doc_stats ADD COLUMN IF NOT EXISTS indexed_version INT NOT NULL DEFAULT 0',
   ],
+  [
+    'v012_spend_ledger',
+    // single row (id = 1): lifetime AI spend and in-flight reservations, micro-USD; reserved_at is epoch ms
+    `CREATE TABLE IF NOT EXISTS spend_ledger (
+      id TINYINT PRIMARY KEY,
+      spent_micros BIGINT NOT NULL,
+      reserved_micros BIGINT NOT NULL,
+      reserved_at BIGINT NOT NULL
+    )`,
+  ],
 ];
