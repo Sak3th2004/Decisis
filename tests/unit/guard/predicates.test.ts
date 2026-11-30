@@ -186,6 +186,48 @@ describe('checkDecision (statement fallback)', () => {
     expect(r.aligned).toBe(aligned);
   });
 
+  // statement-derived subjects are bags of words: a violation needs the subject where the action is
+  const KAFKA = `Service-to-service events go through the shared Kafka cluster. ${BROKERS}`;
+  const PII_FULL =
+    'Customer email addresses and phone numbers are encrypted with keys held in KMS. They are never stored in plaintext in tables, caches or exports.';
+  const MIGRATIONS =
+    'Schema changes ship as expand-and-contract migrations: a column or table is only dropped in a release after the one that stopped reading and writing it.';
+  it.each([
+    [
+      'generic words scattered over summary and description',
+      KAFKA,
+      'Give the partner team access to our query endpoint\nIssue them a token for the gateway the web app uses and share the schema.',
+    ],
+    [
+      'one borrowed word next to a loose synonym',
+      PII_FULL,
+      'Raise the seat price for every customer\nUpdate the rate card in billing and send the email on the 25th.',
+    ],
+    [
+      'the subject word is itself a negation cue',
+      MIGRATIONS,
+      'Remove idempotency handling from refunds\nThe idempotency table is huge.\n- stop reading the header on the refunds route',
+    ],
+  ])('no violation: %s', (_name, statement, text) => {
+    const r = checkDecision({ statement, predicates: [] }, text);
+    expect(r.tension).toBeLessThan(1);
+    expect(r.evidence?.kind).not.toBe('violation');
+  });
+
+  it.each([
+    [
+      'a named product next to a forbidden action',
+      KAFKA,
+      'Introduce RabbitMQ for notification fan-out\nRun a three node RabbitMQ cluster for the notification service.',
+    ],
+    ['two subject words next to the action', PII_FULL, 'Write a cron that dumps name, email and phone number to a CSV'],
+  ])('still a violation: %s', (_name, statement, text) => {
+    expect(checkDecision({ statement, predicates: [] }, text)).toMatchObject({
+      tension: 1,
+      evidence: { kind: 'violation' },
+    });
+  });
+
   it('uses explicit predicates when the decision has them', () => {
     const r = checkDecision({ statement: 'Unrelated words only.', predicates: [SOAP] }, 'Add a SOAP endpoint');
     expect(r.tension).toBe(1);

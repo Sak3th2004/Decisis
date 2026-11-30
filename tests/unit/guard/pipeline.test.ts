@@ -9,7 +9,7 @@ import { SourcesRepo } from '../../../src/db/sources';
 import { applyResolution } from '../../../src/guard/lifecycle';
 import { fuseVerdict, runGuard, textHash } from '../../../src/guard/pipeline';
 import { checkDecision } from '../../../src/guard/predicates';
-import { THRESHOLDS } from '../../../src/guard/thresholds';
+import { THRESHOLDS, type Thresholds } from '../../../src/guard/thresholds';
 import { indexDecision } from '../../../src/retrieval/indexer';
 import { newDecision } from '../../fakes/decisions';
 import { createFakeDb, type FakeDb } from '../../fakes/sqliteDb';
@@ -470,7 +470,8 @@ describe('runGuard: stale conflicts after the work item changes', () => {
     const other = await decision('Invoice PDF exports use the shared invoice PDF renderer and template.');
     const edited = `Invoice PDF export: invoice PDF renderer, invoice PDF template.\n${VIOLATING}`;
     // one retrieval slot and one adjudication: the other decision wins retrieval, the re-check still runs first
-    const deps = { db, adjudicate: null, thresholds: { ...THRESHOLDS, topK: 1 } };
+    const topK: number = 1; // widened like the eval's overrides: Thresholds holds literal types
+    const deps = { db, adjudicate: null, thresholds: { ...THRESHOLDS, topK } as Thresholds };
     const dry = await runGuard(deps, { issueKey: ISSUE, text: edited }, { mode: 'dryRun', maxAdjudications: 1 });
     expect(dry.findings.map((f) => f.decisionId)).toEqual([other.ref]); // below the cut without the re-check
     const r = await runGuard(deps, { issueKey: ISSUE, text: edited }, { mode: 'persist', maxAdjudications: 1 });
