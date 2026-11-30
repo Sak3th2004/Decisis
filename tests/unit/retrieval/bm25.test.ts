@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FIELD_WEIGHTS, idf, score, type FieldLengths, type Posting } from '../../../src/retrieval/bm25';
-import { scopeMatches } from '../../../src/retrieval/scope';
+import { appliesTo, scopeMatches } from '../../../src/retrieval/scope';
 
 const lens = (l: Partial<FieldLengths> = {}): FieldLengths => ({
   title: 5,
@@ -76,5 +76,22 @@ describe('scopeMatches', () => {
     [s({ projects: ['OPS'] }), {}, true], // no filter
   ])('%j vs %j -> %s', (scope, filter, expected) => {
     expect(scopeMatches(scope, filter)).toBe(expected);
+  });
+});
+
+describe('appliesTo (retrieval applicability)', () => {
+  const sc = (x: object) => ({ projects: [], spaces: [], components: [], labels: [], global: false, ...x });
+  it.each([
+    [sc({ spaces: ['ARCH'] }), { project: 'PAY' }, true], // a Confluence space decision guards Jira work
+    [sc({ projects: ['PAY'] }), { project: 'PAY' }, true],
+    [sc({ projects: ['PAY'] }), { project: 'WEB' }, false],
+    [sc({ spaces: ['ARCH'] }), { space: 'SEC' }, false],
+    [sc({ global: true, projects: ['PAY'] }), { project: 'WEB' }, true],
+    [sc({ labels: ['billing'] }), { project: 'PAY', labels: ['frontend'] }, false],
+    [sc({ labels: ['billing'] }), { project: 'PAY', labels: ['Billing'] }, true],
+    [sc({ labels: ['billing'] }), { project: 'PAY' }, true], // unlabeled work is not excluded
+    [sc({}), {}, true],
+  ])('%j vs %j -> %s', (scope, filter, expected) => {
+    expect(appliesTo(scope, filter)).toBe(expected);
   });
 });

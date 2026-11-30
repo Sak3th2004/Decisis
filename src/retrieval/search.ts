@@ -3,7 +3,7 @@ import { chunk, num, placeholders, type Db } from '../db/db';
 import { DecisionsRepo, type DecisionRow } from '../db/decisions';
 import { FIELDS, score, type Field, type FieldLengths, type Posting } from './bm25';
 import { readCorpusStats } from './indexer';
-import { scopeMatches, type ScopeFilter } from './scope';
+import { appliesTo, type ScopeFilter } from './scope';
 import { tokenize } from './tokenizer';
 
 export const MAX_QUERY_TERMS = 64;
@@ -65,7 +65,7 @@ export async function searchDecisions(db: Db, q: SearchQuery): Promise<SearchHit
     const byId = new Map((await repo.getByIds(batch.map((s) => s.decisionId))).map((d) => [d.id, d]));
     for (const s of batch) {
       const d = byId.get(s.decisionId);
-      if (!d || !statuses.has(d.status) || !scopeMatches(d.scope, q.scope ?? {})) continue;
+      if (!d || !statuses.has(d.status) || !appliesTo(d.scope, q.scope ?? {})) continue;
       hits.push({ decision: d, score: s.score, matchedTerms: s.terms });
       if (hits.length === limit) return hits;
     }
