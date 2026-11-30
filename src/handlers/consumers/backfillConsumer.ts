@@ -76,7 +76,7 @@ const deps: BackfillDeps = {
   },
   enqueueCaptures: pushCaptureJobs,
   async enqueueGuards(issueKeys) {
-    for (const k of issueKeys) await enqueueGuard(k, 'recheck');
+    for (const k of issueKeys) await enqueueGuard(k, 'reconcile'); // automatic: background spend share
   },
   async pushBackfill(job, delaySeconds) {
     await backfillQueue.push({ body: job, ...(delaySeconds ? { delayInSeconds: delaySeconds } : {}) });

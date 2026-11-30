@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { toPlainText, type AdfNode } from '../../capture/adf/decisions';
 import { GuardJob } from '../../contracts';
 import { forgeDb } from '../../db/forgeDb';
-import { getAdjudicator } from '../../guard/adjudicator';
+import { getAdjudicator, getBackgroundAdjudicator } from '../../guard/adjudicator';
 import { conflictCommentBody } from '../../guard/comment';
 import { guardProjectAllowed } from '../../guard/events';
 import { runGuard, type RaisedConflict } from '../../guard/pipeline';
@@ -58,7 +58,7 @@ export async function guardConsumer(event: AsyncEvent): Promise<void> {
 
   const text = [f.summary ?? '', f.description ? toPlainText(f.description as AdfNode) : ''].join('\n');
   const result = await runGuard(
-    { db: forgeDb, adjudicate: getAdjudicator() },
+    { db: forgeDb, adjudicate: job.data.reason === 'reconcile' ? getBackgroundAdjudicator() : getAdjudicator() },
     { issueKey, text, project: f.project.key, labels: f.labels ?? [] },
     { mode: 'persist' },
   );

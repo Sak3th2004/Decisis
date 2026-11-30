@@ -6,7 +6,10 @@ export const CaptureJob = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('issue'), issueKey: z.string(), field: z.literal('description') }),
   z.object({ kind: z.literal('comment'), issueKey: z.string(), commentId: z.string() }),
 ]);
-export const GuardJob = z.object({ issueKey: z.string(), reason: z.enum(['created', 'updated', 'recheck']) });
+export const GuardJob = z.object({
+  issueKey: z.string(),
+  reason: z.enum(['created', 'updated', 'recheck', 'reconcile']),
+});
 export const BackfillJob = z.object({
   target: z.enum(['space', 'project']),
   key: z.string(),
