@@ -140,6 +140,7 @@ export async function persistCapture(
           alternatives: e.alternatives,
           scope: e.scope,
           ownerAccountId: e.ownerHint ?? d.ownerAccountId,
+          searchTerms: e.searchTerms,
         },
         { type: 'ENRICHED', actorAccountId: null, payload: { predicates: e.predicates.length, reason } },
         now(),

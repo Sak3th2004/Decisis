@@ -14,6 +14,7 @@ export interface IndexableDecision {
   statement: string;
   rationale: string | null;
   predicates: readonly Pick<GuardPredicate, 'subject' | 'subjectTerms' | 'actionTerms'>[];
+  searchTerms?: readonly string[];
 }
 
 /** Pure: per-field term frequencies and field lengths (in tokens) of one decision. */
@@ -26,6 +27,7 @@ export function buildPostings(d: IndexableDecision): {
     statement: d.statement,
     predicate: d.predicates.flatMap((p) => [p.subject, ...p.subjectTerms, ...p.actionTerms]).join(' '),
     rationale: d.rationale ?? '',
+    keywords: (d.searchTerms ?? []).join(' '),
   };
   const postings: { term: string; field: Field; tf: number }[] = [];
   const lens = {} as FieldLengths;
@@ -49,7 +51,7 @@ export async function readCorpusStats(db: Db): Promise<CorpusStats> {
 /** Recomputes N and average field lengths from doc_stats (exact, so concurrent indexers cannot drift it). */
 export async function refreshCorpusStats(db: Db): Promise<CorpusStats> {
   const [r] = await db.query<Record<string, unknown>>(
-    'SELECT COUNT(*) AS n, SUM(len_title) AS title, SUM(len_statement) AS statement, SUM(len_predicate) AS predicate, SUM(len_rationale) AS rationale FROM doc_stats',
+    'SELECT COUNT(*) AS n, SUM(len_title) AS title, SUM(len_statement) AS statement, SUM(len_predicate) AS predicate, SUM(len_rationale) AS rationale, SUM(len_keywords) AS keywords FROM doc_stats',
   );
   const n = num(r?.n);
   const avgLen = Object.fromEntries(FIELDS.map((f) => [f, n ? num(r?.[f]) / n : 0])) as FieldLengths;
@@ -92,8 +94,8 @@ export async function indexDecision(db: Db, decisionId: string, opts: { force?: 
       );
     }
     await db.exec(
-      'REPLACE INTO doc_stats (decision_id, len_title, len_statement, len_predicate, len_rationale, indexed_version) VALUES (?, ?, ?, ?, ?, ?)',
-      [decisionId, lens.title, lens.statement, lens.predicate, lens.rationale, d.version],
+      'REPLACE INTO doc_stats (decision_id, len_title, len_statement, len_predicate, len_rationale, len_keywords, indexed_version) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [decisionId, lens.title, lens.statement, lens.predicate, lens.rationale, lens.keywords, d.version],
     );
     await refreshCorpusStats(db);
     result = { status: 'indexed', version: d.version, postings: postings.length };

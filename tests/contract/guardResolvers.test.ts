@@ -429,6 +429,7 @@ describe('recordDecision', () => {
       alternatives: [],
       scope: { projects: [], spaces: [], components: ['gateway'], labels: [], global: false },
       ownerHint: 'acc-hint',
+      searchTerms: ['soap api', 'wsdl'],
       predicates: [
         {
           polarity: 'MUST_NOT',

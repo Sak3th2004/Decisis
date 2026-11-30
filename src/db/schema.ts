@@ -171,4 +171,13 @@ export const MIGRATIONS: ReadonlyArray<readonly [name: string, ddl: string]> = [
     // last context-driven re-enrichment attempt for this source: throttles re-enrichment to once per 24 h
     'ALTER TABLE decision_sources ADD COLUMN IF NOT EXISTS refreshed_at DATETIME NULL',
   ],
+  [
+    'v015_decision_search_terms',
+    // enrichment-written words engineers use for work this decision governs (document expansion for retrieval)
+    'ALTER TABLE decisions ADD COLUMN IF NOT EXISTS search_terms JSON NULL',
+  ],
+  [
+    'v016_doc_stats_len_keywords',
+    'ALTER TABLE doc_stats ADD COLUMN IF NOT EXISTS len_keywords SMALLINT NOT NULL DEFAULT 0',
+  ],
 ];

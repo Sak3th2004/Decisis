@@ -1,10 +1,18 @@
 // BM25F-style scoring: BM25 per field, weighted and summed. Pure: no Forge imports.
 
-export const FIELDS = ['title', 'statement', 'predicate', 'rationale'] as const;
+export const FIELDS = ['title', 'statement', 'predicate', 'rationale', 'keywords'] as const;
 export type Field = (typeof FIELDS)[number];
 export type FieldLengths = Record<Field, number>;
 
-export const FIELD_WEIGHTS: Readonly<FieldLengths> = { title: 1.5, statement: 2.0, predicate: 2.0, rationale: 0.5 };
+// keywords = enrichment-written expansion vocabulary: below the decision's own words so it widens recall without
+// outranking what the decision actually says
+export const FIELD_WEIGHTS: Readonly<FieldLengths> = {
+  title: 1.5,
+  statement: 2.0,
+  predicate: 2.0,
+  rationale: 0.5,
+  keywords: 1.0,
+};
 export const K1 = 1.2;
 export const B = 0.75;
 

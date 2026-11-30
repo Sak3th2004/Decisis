@@ -5,8 +5,13 @@ import { isVerbatim, normalizeText, ZERO_WIDTH } from '../quote';
 // Enrichment: one captured decision -> structured record. Page text is untrusted: it sits inside tags,
 // the model is told not to obey it, and every quoted field is verified against it afterwards.
 
-// title, rationale, ≤5 alternatives and ≤5 predicates with quotes ≈ 350–550 tokens; billed on actual use only
-export const ENRICH_MAX_OUTPUT_TOKENS = 900;
+// title, rationale, ≤5 alternatives, ≤5 predicates with quotes and ≤24 search terms ≈ 450–700 tokens;
+// billed on actual use only
+export const ENRICH_MAX_OUTPUT_TOKENS = 1000;
+/** Bump when the enrichment output changes meaningfully: stored decisions are then re-enriched once (throttled). */
+export const ENRICHMENT_VERSION = 2;
+export const SEARCH_TERMS_MAX = 24;
+const SEARCH_TERM_MAX_CHARS = 60;
 const MAX_SOURCE_CHARS = 6000; // ~1,500 tokens
 const TITLE_MAX = 80;
 
@@ -22,14 +27,16 @@ Output exactly one JSON object and nothing else (no prose, no code fences), with
   "alternatives": [{ "option": string, "reasonRejected": string | null, "quote": string }] (options the source explicitly says were considered and not chosen; at most 5; [] if none),
   "scope": { "projects": string[], "spaces": string[], "components": string[], "labels": string[], "global": boolean },
   "ownerHint": string | null (an Atlassian account id written in the source for the decision owner, otherwise null),
-  "predicates": [{ "polarity": "MUST" | "MUST_NOT" | "PREFER" | "AVOID", "subject": string, "subjectTerms": string[], "actionTerms": string[], "conditionText": string | null, "quote": string }] (1 to 4 checkable rules)
+  "predicates": [{ "polarity": "MUST" | "MUST_NOT" | "PREFER" | "AVOID", "subject": string, "subjectTerms": string[], "actionTerms": string[], "conditionText": string | null, "quote": string }] (1 to 4 checkable rules),
+  "searchTerms": string[] (12 to 24 words or short phrases, see below)
 }
 
 Rules:
 - Every "quote" and "rationaleQuote" must be copied character for character from <decision> or <source>: one contiguous span of at least 8 characters, no ellipses, no paraphrase, no added words.
 - If the text does not state something, use null or []. Never invent reasons, alternatives, owners or scope.
 - scope: list only project keys, space keys, components and labels named explicitly in the text, plus the space or project given in <location>. Set "global" to true only if the text says the decision applies everywhere, for example "all services" or "across the company".
-- predicates: MUST and MUST_NOT for firm rules, PREFER and AVOID for guidance. "subject" is the thing governed (a technology, service, pattern or practice). "subjectTerms" are up to 5 names or spellings of the subject that a work item might use. "actionTerms" are up to 6 verbs or phrases that would show the rule being followed or broken (for example "integrate with", "call", "migrate to"). "conditionText" is the when/unless clause, otherwise null.`;
+- predicates: MUST and MUST_NOT for firm rules, PREFER and AVOID for guidance. "subject" is the thing governed (a technology, service, pattern or practice). "subjectTerms" are up to 5 names or spellings of the subject that a work item might use. "actionTerms" are up to 6 verbs or phrases that would show the rule being followed or broken (for example "integrate with", "call", "migrate to"). "conditionText" is the when/unless clause, otherwise null.
+- searchTerms: the vocabulary someone would use in a Jira work item or plan that this decision governs, especially one written WITHOUT the decision's own words. Include synonyms, common abbreviations and acronyms (and their expansions), concrete technologies, tools, products, file or config names, infrastructure parts, roles, and everyday phrasings of the actions involved, including the actions that would break the rule. Each item 1 to 4 words, lowercase, no sentences, no duplicates. These are search hints only: they are never shown as evidence and need not appear in the text.`;
 
 const DELIMITER = /<\s*\/?\s*(source|decision|location|previous_output|notes|work_item)\b[^>]*>/gi;
 
@@ -95,5 +102,22 @@ export function finalizeEnrichment(raw: EnrichedDecision, source: string, c: Dec
     },
     ownerHint: raw.ownerHint && isVerbatim(raw.ownerHint, source, 1) ? raw.ownerHint : null,
     predicates: raw.predicates.filter((p) => verified(p.quote)).slice(0, 4),
+    searchTerms: cleanSearchTerms(raw.searchTerms),
   };
+}
+
+// Search terms are free text from untrusted input via the model: keep short keyword-like phrases only, so an
+// injected instruction or a flood of terms cannot turn a decision into a match for everything.
+const TERM_SHAPE = /^[\p{L}\p{N}][\p{L}\p{N} .+#/_'’&-]*$/u;
+
+/** Trimmed, lowercased, keyword-shaped (1–4 words, ≤60 chars), deduplicated, at most SEARCH_TERMS_MAX. */
+export function cleanSearchTerms(terms: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const t of terms) {
+    const s = t.normalize('NFKC').replace(ZERO_WIDTH, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (s.length < 2 || s.length > SEARCH_TERM_MAX_CHARS || s.split(' ').length > 4 || !TERM_SHAPE.test(s)) continue;
+    out.add(s);
+    if (out.size === SEARCH_TERMS_MAX) break;
+  }
+  return [...out];
 }

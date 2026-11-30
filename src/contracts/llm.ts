@@ -22,6 +22,8 @@ export const EnrichedDecision = z.object({
       }),
     )
     .max(5),
+  /** words and short phrases engineers would use in work this decision governs (retrieval only, never evidence) */
+  searchTerms: z.array(z.string()).max(40).default([]),
 });
 
 /** Adjudication output for one decision × work item pair. */

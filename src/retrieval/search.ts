@@ -53,6 +53,7 @@ export async function searchDecisions(db: Db, q: SearchQuery): Promise<SearchHit
         statement: num(s.len_statement),
         predicate: num(s.len_predicate),
         rationale: num(s.len_rationale),
+        keywords: num(s.len_keywords),
       });
     }
   }
