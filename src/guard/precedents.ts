@@ -21,7 +21,13 @@ export function similarity(a: string, b: string): number {
 }
 
 /** Up to three EXCEPTION_GRANTED notes of the decision (by uuid), ranked by similarity, then newest. */
-export async function findPrecedents(db: Db, decisionId: string, workItemText: string): Promise<PrecedentEntry[]> {
+export async function findPrecedents(
+  db: Db,
+  decisionId: string,
+  workItemText: string,
+  /** the work item being checked: its own past exceptions are not precedent for itself */
+  excludeIssueKey: string | null = null,
+): Promise<PrecedentEntry[]> {
   const events = await new EventsRepo(db).listByDecision(decisionId, { types: ['EXCEPTION_GRANTED'], limit: 500 });
   if (events.length === 0) return [];
   const decision = await new DecisionsRepo(db).getById(decisionId);
@@ -29,7 +35,7 @@ export async function findPrecedents(db: Db, decisionId: string, workItemText: s
   return events
     .flatMap((e) => {
       const p = ExceptionPayload.safeParse(e.payload);
-      if (!p.success || !p.data.note) return [];
+      if (!p.success || !p.data.note || p.data.issueKey === excludeIssueKey) return [];
       return [
         {
           decisionId: decision.ref,
