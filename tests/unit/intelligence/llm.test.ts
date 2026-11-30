@@ -64,6 +64,15 @@ describe('chat under the spend cap', () => {
     expect(ledger()).toEqual({ spent: 150, reserved: 0 });
   });
 
+  it('refreshes a cached model list that lacks pricing instead of charging the worst-case rate', async () => {
+    // an older cache entry: model known, no pricing
+    h.kv.set('llm:models', { at: Date.now(), models: [{ model: 'test-haiku-1', status: 'active', class: 'haiku' }] });
+    h.chat = async () => reply('{"ok":true}');
+    await completeJson('test', 'haiku', 'sys', 'user', 50, z.object({ ok: z.boolean() }));
+    // live rate (10 credits/M) → 150 micros; the fail-safe 50 credits/M would have charged 750
+    expect(ledger()).toEqual({ spent: 150, reserved: 0 });
+  });
+
   it('releases the reservation when the call fails', async () => {
     h.chat = async () => {
       throw new Error('model unavailable');

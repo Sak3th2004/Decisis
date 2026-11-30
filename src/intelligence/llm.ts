@@ -26,7 +26,18 @@ export const spend = createSpendGuard(forgeDb, store, async () =>
   ),
 );
 
-const pricingOf = async (model: string) => (await cachedPricing(store, model)) ?? FALLBACK_PRICING;
+/**
+ * Live credit rates of a model. A cached model list saved without pricing (older cache entry) would silently charge the
+ * fail-safe worst-case rate (10× Haiku), exhausting caps early: refresh the list once before falling back.
+ */
+async function pricingOf(model: string) {
+  const cached = await cachedPricing(store, model);
+  if (cached) return cached;
+  await resolveModel('haiku', true).catch(() => null);
+  const fresh = await cachedPricing(store, model);
+  if (!fresh) log.warn('llm.pricing.missing', { model });
+  return fresh ?? FALLBACK_PRICING;
+}
 
 /** Worst-case cost of a call before it is made: prompt tokens (~4 chars each) plus the full output cap. */
 async function estimateMicros(model: string | null, promptChars: number, maxTokens: number): Promise<number> {
@@ -89,12 +100,21 @@ async function chatWithinCaps(
     const text = typeof content === 'string' ? content : (content ?? []).map((p) => p.text).join('');
     const inputTokens = res.usage?.input_tokens ?? 0;
     const outputTokens = res.usage?.output_tokens ?? 0;
-    actualMicros = costMicroUsd(await pricingOf(model), inputTokens, outputTokens);
+    const pricing = await pricingOf(model);
+    actualMicros = costMicroUsd(pricing, inputTokens, outputTokens);
     await Promise.all([
       recordUsage(purpose, model, inputTokens, outputTokens),
       budget.recordSpend(inputTokens + outputTokens),
     ]);
-    log.info('llm.chat', { purpose, model, inputTokens, outputTokens, ms: Date.now() - started });
+    log.info('llm.chat', {
+      purpose,
+      model,
+      inputTokens,
+      outputTokens,
+      credits: `${pricing.inputCreditsPerMillionTokens}/${pricing.outputCreditsPerMillionTokens}`,
+      micros: actualMicros,
+      ms: Date.now() - started,
+    });
     return { model, text, inputTokens, outputTokens };
   } finally {
     await spend.settle(reserved, actualMicros);
