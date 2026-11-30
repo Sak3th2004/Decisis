@@ -17,7 +17,6 @@ import { contradictionsFor } from '../../guard/radar';
 import { createVisibility, type Visibility } from '../../actions/visibility';
 import { SourcesRepo } from '../../db/sources';
 import { probe, readIssue } from '../actions/router';
-import { getAdjudicator } from '../../guard/adjudicator';
 import { myWorkDecisions } from '../../actions/mywork';
 import { CALL_TIMEOUT_MS, withTimeout } from '../../actions/limits';
 import { getImpactGraph } from '../../ui-api/impact';
@@ -314,7 +313,9 @@ resolver.define('getMyWorkDecisions', async ({ context }) => {
         visibility: createVisibility(probe),
         twg: twgAsUser,
         cloudId: cloudIdOf(context),
-        adjudicate: getAdjudicator(),
+        // read view: stored guard verdicts (reused) + the deterministic check; opening a tab must never spend AI —
+        // AI judgement happens when work items are created/edited and in the nightly reconcile
+        adjudicate: null,
         readIssue,
       },
       accountId,
