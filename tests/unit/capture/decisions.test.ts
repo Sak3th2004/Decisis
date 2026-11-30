@@ -86,6 +86,22 @@ describe('section context', () => {
     expect(at).toBeLessThan((2 * CONTEXT_MAX) / 3);
   });
 
+  it('includes a neighbouring Rationale section in the context', () => {
+    const d: AdfNode = {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 2 }, content: [text('Decision')] },
+        { type: 'decisionList', content: [item('r', 'Billing data stays in PostgreSQL.')] },
+        { type: 'heading', attrs: { level: 2 }, content: [text('Rationale')] },
+        para('Billing needs multi-row transactions and point-in-time recovery.'),
+      ],
+    };
+    const [only] = extractDecisionItems(d);
+    expect(only?.context).toContain('Rationale');
+    expect(only?.context).toContain('multi-row transactions');
+    expect(only?.headingPath).toEqual(['Decision']);
+  });
+
   it('handles a ~2 MB document quickly', () => {
     const blocks: AdfNode[] = [];
     for (let i = 0; i < 6000; i++) {
