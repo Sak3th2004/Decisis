@@ -25,7 +25,7 @@ export const probe: Probe = async (t) => {
 };
 
 /** The work item as the calling user sees it (summary + description text, project, labels). */
-const readIssue: ActionContext['readIssue'] = async (issueKey) => {
+export const readIssue: ActionContext['readIssue'] = async (issueKey) => {
   const res = await withTimeout(
     api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,description,labels,project`),
     CALL_TIMEOUT_MS,

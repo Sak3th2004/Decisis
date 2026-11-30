@@ -12,7 +12,11 @@ import { USER_TEAMS, type TeamNode } from '../../twg/queries';
 import { listDecisions, pageDecisionCount, pageDecisions } from '../../ui-api/decisions';
 import { createVisibility } from '../../actions/visibility';
 import { SourcesRepo } from '../../db/sources';
-import { probe } from '../actions/router';
+import { probe, readIssue } from '../actions/router';
+import { getAdjudicator } from '../../guard/adjudicator';
+import { myWorkDecisions } from '../../actions/mywork';
+import { CALL_TIMEOUT_MS, withTimeout } from '../../actions/limits';
+import { getImpactGraph } from '../../ui-api/impact';
 import { getIssueGuard, recheckIssue, resolveConflict, type IssueView, type JiraAccess } from '../../ui-api/guard';
 import { recordDecision } from '../../ui-api/record';
 import { guardDeps } from './guardWiring';
@@ -171,6 +175,71 @@ resolver.define('recheckIssue', ({ payload }) => recheckIssue(payload, guardDeps
 resolver.define('recordDecision', ({ payload, context }) =>
   recordDecision(forgeDb, payload, context.accountId, jira, enrichDecision, registerPath()),
 );
+
+// ---------- Impact graph and "decisions for my work" (Teamwork Graph and product reads as the user) ----------
+const cloudIdOf = (context: { cloudId?: unknown }) =>
+  typeof context.cloudId === 'string' && context.cloudId ? context.cloudId : null;
+
+async function pageTitle(pageId: string): Promise<string | null> {
+  const res = await withTimeout(
+    api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}`, { headers: { Accept: 'application/json' } }),
+    CALL_TIMEOUT_MS,
+    null,
+  );
+  if (!res?.ok) return null;
+  return ((await res.json()) as { title?: string }).title ?? null;
+}
+
+async function readWorkItem(issueKey: string) {
+  const res = await api
+    .asUser()
+    .requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`, { headers: { Accept: 'application/json' } });
+  if (!res.ok) return null;
+  const body = (await res.json()) as { id?: string; self?: string; fields?: { summary?: string } };
+  if (!body.id) return null;
+  return {
+    id: body.id,
+    summary: body.fields?.summary ?? '',
+    url: `${new URL(body.self ?? '').origin}/browse/${issueKey}`,
+  };
+}
+
+resolver.define('getImpactGraph', ({ payload, context }) =>
+  getImpactGraph(
+    {
+      db: forgeDb,
+      visibility: createVisibility(probe),
+      twg: twgAsUser(),
+      cloudId: cloudIdOf(context),
+      registerPath: registerPath(),
+      pageTitle,
+      readWorkItem,
+    },
+    payload,
+  ),
+);
+
+resolver.define('getMyWorkDecisions', async ({ context }) => {
+  const accountId: unknown = context.accountId;
+  if (typeof accountId !== 'string' || !accountId) return fail('NO_USER', 'No user context.');
+  try {
+    const data = await myWorkDecisions(
+      {
+        db: forgeDb,
+        visibility: createVisibility(probe),
+        twg: twgAsUser,
+        cloudId: cloudIdOf(context),
+        adjudicate: getAdjudicator(),
+        readIssue,
+      },
+      accountId,
+    );
+    return { ok: true, data };
+  } catch (e) {
+    log.error('ui.mywork.failed', { message: e instanceof Error ? e.message : String(e) });
+    return fail('MY_WORK_FAILED', 'Could not check your work items.');
+  }
+});
 
 export const uiResolver = resolver.getDefinitions();
 
