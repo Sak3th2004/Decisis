@@ -1,6 +1,7 @@
 import type { Adjudicator } from '../contracts';
+import { adjudicate } from '../intelligence/adjudicate';
 
-/** The adjudicator the guard consumer uses; null = deterministic mode until the LLM adjudicator is connected. */
+/** The LLM adjudicator, spend-capped inside; it returns null when the cap or deadline is hit (deterministic mode). */
 export function getAdjudicator(): Adjudicator | null {
-  return null;
+  return adjudicate;
 }

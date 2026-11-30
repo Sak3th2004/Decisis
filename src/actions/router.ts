@@ -9,12 +9,14 @@ import {
   DecisionsForWorkItemInput,
   GetDecisionInput,
   SearchDecisionsInput,
+  type Adjudicator,
 } from '../contracts';
 import type { Db } from '../db/db';
 import { log } from '../platform/log';
 import type { createTwg } from '../twg/client';
 import { getDecisionAction, searchAction, timelineAction, type ActionContext } from './decisions';
 import { actionError, BUDGET_MS, fitResponse, withTimeout, type ActionError } from './limits';
+import { checkProposalAction, decisionsForWorkItemAction } from './guard';
 import { stakeholdersAction } from './stakeholders';
 import { createVisibility, type Probe } from './visibility';
 
@@ -22,6 +24,8 @@ export interface RouterDeps {
   db: Db;
   probe: Probe;
   twg: () => ReturnType<typeof createTwg>;
+  adjudicate: Adjudicator | null;
+  readIssue: ActionContext['readIssue'];
 }
 
 type Output = { notes?: string[] } | ActionError;
@@ -29,19 +33,13 @@ type Handler = { input: z.ZodType; run: (input: never, ctx: ActionContext) => Pr
 const handler = <S extends z.ZodType>(input: S, run: (i: z.output<S>, ctx: ActionContext) => Promise<Output>) =>
   ({ input, run }) as Handler;
 
-const notAvailable = async (): Promise<ActionError> =>
-  actionError(
-    'NOT_AVAILABLE',
-    'Checking work against decisions is not available in this version of Precedent yet. Use search-decisions and get-decision to read the relevant decisions instead.',
-  );
-
 const HANDLERS: Record<string, Handler> = {
   'search-decisions': handler(SearchDecisionsInput, searchAction),
   'get-decision': handler(GetDecisionInput, getDecisionAction),
   'decision-timeline': handler(DecisionTimelineInput, timelineAction),
   'decision-stakeholders': handler(DecisionStakeholdersInput, stakeholdersAction),
-  'check-proposal': handler(CheckProposalInput, notAvailable),
-  'decisions-for-work-item': handler(DecisionsForWorkItemInput, notAvailable),
+  'check-proposal': handler(CheckProposalInput, checkProposalAction),
+  'decisions-for-work-item': handler(DecisionsForWorkItemInput, decisionsForWorkItemAction),
 };
 
 const UPPER = new Set(['status', 'issueKey', 'project']);
@@ -92,6 +90,8 @@ export async function routeAction(payload: unknown, deps: RouterDeps): Promise<O
     db: deps.db,
     visibility: createVisibility(deps.probe), // per invocation: never reuse another caller's answers
     twg: deps.twg,
+    adjudicate: deps.adjudicate,
+    readIssue: deps.readIssue,
     cloudId: typeof invocation.cloudId === 'string' && invocation.cloudId ? invocation.cloudId : null,
   };
   const timedOut = actionError('TIMEOUT', 'Precedent took too long to answer. Please try again or narrow the request.');
