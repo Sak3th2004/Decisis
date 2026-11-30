@@ -11,6 +11,7 @@ import { PredicatesRepo } from '../db/predicates';
 import { SourcesRepo } from '../db/sources';
 import { S } from '../frontend/strings';
 import { log } from '../platform/log';
+import { checkContradictions } from '../guard/radar';
 import { indexDecision } from '../retrieval/indexer';
 import type { JiraAccess } from './guard';
 import type { RecordedDecision } from './types';
@@ -120,6 +121,10 @@ export async function recordDecision(
       );
       await indexDecision(db, d.id);
     }
+    // a manually recorded decision may contradict an accepted one; flag it like captured decisions
+    await checkContradictions(db, d.id).catch((x: unknown) =>
+      log.warn('ui.record.radar.failed', { ref: d.ref, message: x instanceof Error ? x.message : String(x) }),
+    );
     return ok({ ref: d.ref, link: link(d.ref), created: true, enriched: !!e });
   } catch (x) {
     log.error('ui.record.failed', { message: x instanceof Error ? x.message : String(x) });

@@ -125,15 +125,26 @@ function scan(doc: AdfNode): Scan {
   return { items, sections };
 }
 
-/** Decided decision items, in document order, with heading path and surrounding section text. */
+/**
+ * Decided decision items, in document order, with heading path and surrounding page text. The context window
+ * spans neighbouring sections (with their headings) so a "Rationale" or "Context" section beside the decision
+ * reaches enrichment.
+ */
 export function extractDecisionItems(doc: AdfNode): DecisionItem[] {
   const { items, sections } = scan(doc);
-  return items.map(({ localId, text, headingPath, section, offset }) => ({
-    localId,
-    text,
-    headingPath,
-    context: windowAround(sections[section]?.text ?? '', offset, text.length),
-  }));
+  const parts = sections.map((s) => [s.heading, s.text].filter(Boolean).join('\n'));
+  const starts: number[] = [];
+  let pos = 0;
+  for (const p of parts) {
+    starts.push(pos);
+    pos += p.length + 1;
+  }
+  const page = parts.join('\n');
+  return items.map(({ localId, text, headingPath, section, offset }) => {
+    const heading = sections[section]?.heading;
+    const at = (starts[section] ?? 0) + (heading ? heading.length + 1 : 0) + offset;
+    return { localId, text, headingPath, context: windowAround(page, at, text.length) };
+  });
 }
 
 /** Heading/label text reduced to lowercase words: emoji, punctuation and trailing colons removed. */
