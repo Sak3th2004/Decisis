@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { fromSqlDate, isDuplicateKey, toSqlDate, type Db } from './db';
 import { EventsRepo } from './events';
 
-export const LinkTargetType = z.enum(['JIRA_ISSUE', 'CONFLUENCE_PAGE']);
+// DECISION: decision-to-decision links (the contradiction radar); target_ref is the other decision's uuid.
+export const LinkTargetType = z.enum(['JIRA_ISSUE', 'CONFLUENCE_PAGE', 'DECISION']);
 export const LinkRelation = z.enum(['SOURCE', 'IMPLEMENTS', 'CONFLICTS', 'EXCEPTION', 'MENTIONS']);
 
 export const NewLink = z.object({

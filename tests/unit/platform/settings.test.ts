@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, SETTINGS_KEY } from '../../../src/contracts';
 
+// the capture path reaches the contradiction radar; keep the Forge LLM runtime out of unit tests
+vi.mock('../../../src/guard/adjudicator', () => ({ getAdjudicator: () => null, getBackgroundAdjudicator: () => null }));
+
 const data = new Map<string, unknown>();
 const pushed: unknown[] = [];
 const batches: number[] = [];

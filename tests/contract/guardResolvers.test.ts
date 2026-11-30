@@ -22,6 +22,9 @@ import { recordDecision } from '../../src/ui-api/record';
 import { newDecision, sha256 } from '../fakes/decisions';
 import { createFakeDb, type FakeDb } from '../fakes/sqliteDb';
 
+// the capture path reaches the contradiction radar; keep the Forge LLM runtime out of unit tests
+vi.mock('../../src/guard/adjudicator', () => ({ getAdjudicator: () => null, getBackgroundAdjudicator: () => null }));
+
 const KEY = 'PAY-7';
 const NOW = new Date(Date.UTC(2026, 10, 1, 12, 0));
 const ACTOR = 'acc-actor';
