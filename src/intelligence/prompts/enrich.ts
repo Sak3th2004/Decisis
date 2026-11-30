@@ -5,7 +5,8 @@ import { isVerbatim, normalizeText, ZERO_WIDTH } from '../quote';
 // Enrichment: one captured decision -> structured record. Page text is untrusted: it sits inside tags,
 // the model is told not to obey it, and every quoted field is verified against it afterwards.
 
-export const ENRICH_MAX_OUTPUT_TOKENS = 600;
+// title, rationale, ≤5 alternatives and ≤5 predicates with quotes ≈ 350–550 tokens; billed on actual use only
+export const ENRICH_MAX_OUTPUT_TOKENS = 900;
 const MAX_SOURCE_CHARS = 6000; // ~1,500 tokens
 const TITLE_MAX = 80;
 

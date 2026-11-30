@@ -41,8 +41,15 @@ vi.mock('../../../src/db/forgeDb', () => ({
 
 const { chatJson, completeJson, spend } = await import('../../../src/intelligence/llm');
 
+// Structured calls answer through the forced tool (arguments as a string, as the platform returns them);
+// plain chatJson reads the text content.
 const reply = (text: string) => ({
-  choices: [{ message: { content: text } }],
+  choices: [
+    {
+      finish_reason: 'tool_use',
+      message: { content: text, tool_calls: [{ function: { name: 'submit_answer', arguments: text } }] },
+    },
+  ],
   usage: { input_tokens: 100, output_tokens: 10 },
 });
 const ledger = () =>
@@ -71,6 +78,28 @@ describe('chat under the spend cap', () => {
     await completeJson('test', 'haiku', 'sys', 'user', 50, z.object({ ok: z.boolean() }));
     // live rate (10 credits/M) → 150 micros; the fail-safe 50 credits/M would have charged 750
     expect(ledger()).toEqual({ spent: 150, reserved: 0 });
+  });
+
+  it('forces the answer tool, whose parameters are the schema', async () => {
+    let req: { tools?: { function: { name: string; parameters: { properties: object } } }[]; tool_choice?: unknown } =
+      {};
+    h.chat = async (r) => ((req = r as typeof req), reply('{"ok":true}'));
+    await completeJson('test', 'haiku', 'sys', 'user', 50, z.object({ ok: z.boolean() }));
+    expect(req.tool_choice).toEqual({ type: 'function', function: { name: 'submit_answer' } });
+    expect(Object.keys(req.tools![0]!.function.parameters.properties)).toEqual(['ok']);
+  });
+
+  it('treats a reply cut off before the tool call (hidden output at max_tokens) as invalid: one repair, then null', async () => {
+    let calls = 0;
+    h.chat = async () => (
+      calls++,
+      {
+        choices: [{ finish_reason: 'max_tokens', message: { content: [] } }],
+        usage: { input_tokens: 100, output_tokens: 50 },
+      }
+    );
+    expect(await completeJson('test', 'haiku', 'sys', 'user', 50, z.object({ ok: z.boolean() }))).toBeNull();
+    expect(calls).toBe(2);
   });
 
   it('releases the reservation when the call fails', async () => {
