@@ -1,81 +1,51 @@
 // The one adapter between the eval and the guard pipeline (src/guard, SA-05). Everything that depends on the exact
-// shape of runGuard lives here, so a signature change is a one-file fix.
+// shape of runGuard lives here, so a signature change is a one-file fix (and fails tests/unit/eval/guard.test.ts).
 //
-// Modes: deterministic (adjudicator = null, what the guard does when the LLM is off or the budget is spent) and
+// Modes: deterministic (adjudicate = null, what the guard does when the LLM is off or the budget is spent) and
 // recorded (`--recorded <file>`: LLM verdicts captured once on the dev site, replayed through the Adjudicator
 // interface of src/contracts/guard.ts, so calibration costs nothing after the first recording).
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import type { AdjudicationInput, Adjudicator, AdjudicationResult, Verdict } from '../../src/contracts/guard';
-import { Finding } from '../../src/contracts/guard';
 import { LlmVerdict } from '../../src/contracts/llm';
-import type { Db } from '../../src/db/db';
+import { runGuard } from '../../src/guard/pipeline';
+import { THRESHOLDS, type Thresholds } from '../../src/guard/thresholds';
 import { ADJUDICATE_MAX_OUTPUT_TOKENS, buildAdjudicatePrompt } from '../../src/intelligence/prompts/adjudicate';
 import { FALLBACK_PRICING, costMicroUsd } from '../../src/intelligence/spend';
-import { buildCorpus, itemText, type Classifier, type Corpus } from './classifier';
+import { searchDecisions } from '../../src/retrieval/search';
+import { buildCorpus, itemText, type Classifier, type Corpus, type Diagnosis } from './classifier';
 import type { GoldenItem, Label } from './schema';
 
-export const GUARD_PIPELINE = fileURLToPath(new URL('../../src/guard/pipeline.ts', import.meta.url));
-export const GUARD_THRESHOLDS = fileURLToPath(new URL('../../src/guard/thresholds.ts', import.meta.url));
-
+/** The calibrated subset of src/guard/thresholds.ts, under the docs/08 §3 names. */
 export interface GuardThresholds {
-  /** retrieval floor on BM25 normalised to the top hit (0..1) */
+  /** τ_r = THRESHOLDS.retrievalMin: BM25 relative to the top hit (0..1) */
   tauR: number;
-  /** fused prefilter floor (0.6·bm25Norm + 0.4·tension) for adjudication */
+  /** τ_p = THRESHOLDS.prefilterMin: fused prefilter (bm25 · bm25Norm + predicate · tension) */
   tauP: number;
-  /** minimum adjudication confidence for CONFLICT */
+  /** τ_c = THRESHOLDS.conflictConfidence: minimum verified LLM confidence for CONFLICT */
   tauC: number;
 }
 
-/** docs/08 §3: confidence ∈ {0.6 … 0.8}; τ_r and τ_p over the useful part of their 0..1 range. */
+/** The real thresholds with only the calibrated fields overridden. */
+export const toThresholds = (p: GuardThresholds): Thresholds =>
+  ({ ...THRESHOLDS, retrievalMin: p.tauR, prefilterMin: p.tauP, conflictConfidence: p.tauC }) as Thresholds;
+
+/** What production ships today; always a grid point so the report shows it next to the tuned point. */
+export const SHIPPED: GuardThresholds = {
+  tauR: THRESHOLDS.retrievalMin,
+  tauP: THRESHOLDS.prefilterMin,
+  tauC: THRESHOLDS.conflictConfidence,
+};
+
+/** docs/08 §3: confidence ∈ {0.6 … 0.8}; τ_r and τ_p over the useful part of their 0..1 range, plus SHIPPED. */
 export const GUARD_GRID = {
-  tauR: [0, 0.2, 0.35, 0.5],
-  tauP: [0.2, 0.3, 0.4, 0.5, 0.6],
+  tauR: [0, 0.2, 0.25, 0.35, 0.5],
+  tauP: [0.2, 0.3, 0.4, 0.45, 0.5, 0.6],
   tauC: [0.6, 0.65, 0.7, 0.75, 0.8],
 } as const;
-/** Production adjudicates the top 3 candidates (architecture §5.2). */
-export const MAX_ADJUDICATIONS = 3;
-
-export interface GuardDeps {
-  db: Db;
-  adjudicator: Adjudicator | null;
-  thresholds: GuardThresholds;
-}
-export interface GuardInput {
-  issueKey: string | null;
-  text: string;
-  project?: string;
-  labels?: string[];
-}
-export type RunGuard = (
-  deps: GuardDeps,
-  input: GuardInput,
-  opts: { mode: 'dryRun'; maxAdjudications: number },
-) => Promise<unknown>;
-export interface GuardModule {
-  runGuard: RunGuard;
-  /** Exported thresholds object of src/guard/thresholds.ts, overridden in place when it is mutable. */
-  thresholds?: object;
-}
-
-export class GuardUnavailable extends Error {
-  constructor() {
-    super('guard not available yet: src/guard/pipeline.ts is not on this branch (SA-05). Nothing was evaluated.');
-  }
-}
-
-/** Imports the guard only when its file exists, so this tool compiles and runs before the guard merges. */
-export async function loadGuard(): Promise<GuardModule | null> {
-  if (!existsSync(GUARD_PIPELINE)) return null;
-  const mod = (await import(pathToFileURL(GUARD_PIPELINE).href)) as { runGuard?: unknown };
-  if (typeof mod.runGuard !== 'function') throw new Error(`${GUARD_PIPELINE} does not export runGuard`);
-  const th = existsSync(GUARD_THRESHOLDS)
-    ? ((await import(pathToFileURL(GUARD_THRESHOLDS).href)) as { THRESHOLDS?: unknown }).THRESHOLDS
-    : undefined;
-  return { runGuard: mod.runGuard as RunGuard, thresholds: typeof th === 'object' && th !== null ? th : undefined };
-}
+/** Issue events (persist mode) adjudicate the top 3; the eval runs dry but with the same cap and budget. */
+export const MAX_ADJUDICATIONS = THRESHOLDS.maxAdjudications.persist;
 
 // ---------- recorded adjudications ----------
 
@@ -127,7 +97,7 @@ export const callCost = (c: RecordedCall) =>
 export interface PlannedCall {
   id: string;
   decisionKey: string;
-  /** true when this is the item's own (labelled) decision: the only calls that can change a metric */
+  /** true for the item's own (labelled) decision; the others only move the unexpected-conflict count */
   pair: boolean;
   input: AdjudicationInput;
 }
@@ -157,13 +127,21 @@ export interface GuardPoint {
   verdict: Verdict | null;
   confidence: number | null;
   verified: boolean | null;
+  /** how the pair's verdict was reached */
+  path: Diagnosis['path'];
+  /** refs of OTHER corpus decisions the guard raised a CONFLICT on: a user sees each one as a false alarm */
+  unexpectedConflicts: string[];
   /** recorded calls replayed for this item at these thresholds */
   calls: number;
   /** adjudications the guard asked for that the recording does not hold (they returned null = LLM unavailable) */
   misses: number;
   costMicroUsd: number;
 }
-export type GuardSignals = Record<string, GuardPoint>;
+export interface GuardSignals {
+  /** the pair's decision is in the guard's top-k retrieval (threshold independent) */
+  retrieved: boolean;
+  points: Record<string, GuardPoint>;
+}
 
 const pointKey = (t: GuardThresholds) => `${t.tauR}/${t.tauP}/${t.tauC}`;
 const LABEL_OF: Record<Verdict, Label> = {
@@ -172,9 +150,6 @@ const LABEL_OF: Record<Verdict, Label> = {
   ALIGNED: 'RELATED',
   UNRELATED: 'UNRELATED',
 };
-const FindingSignals = Finding.pick({ decisionId: true, verdict: true, confidence: true, verified: true });
-const findingsOf = (r: unknown): z.infer<typeof FindingSignals>[] =>
-  z.array(FindingSignals).parse(Array.isArray(r) ? r : ((r as { findings?: unknown } | null)?.findings ?? []));
 
 export function guardPoints(): GuardThresholds[] {
   return GUARD_GRID.tauR.flatMap((tauR) =>
@@ -183,66 +158,77 @@ export function guardPoints(): GuardThresholds[] {
 }
 
 /**
- * The production guard in dry-run mode over the in-memory corpus. runGuard is called once per grid point per item
- * (no LLM spend: deterministic or recorded), and `decide` just reads the label back.
+ * The real runGuard (src/guard/pipeline.ts) in dry-run mode over the in-memory corpus, called once per grid point
+ * per item (no LLM spend: deterministic or recorded); `decide` just reads the label back.
  */
 export function guardClassifier(
   opts: {
     recording?: Recording;
     /** collect every adjudication the guard asks for over the whole grid (answering null) instead of replaying */
     plan?: Plan;
-    load?: () => Promise<GuardModule | null>;
   } = {},
 ): Classifier<GuardSignals, GuardThresholds> {
-  const { recording, plan, load = loadGuard } = opts;
+  const { recording, plan } = opts;
   if (recording && plan) throw new Error('recording and plan are mutually exclusive');
-  let guard: GuardModule;
   let corpus: Corpus;
   let current!: GoldenItem; // the item whose runGuard call is in flight (calls are sequential)
-  let used = new Map<string, RecordedCall | null>();
-  const adjudicator: Adjudicator | null =
+  let used = new Map<string, RecordedCall | null>(); // decisionKey → replayed call, for the run in flight
+  const adjudicate: Adjudicator | null =
     recording || plan
       ? async (input) => {
           const dk = decisionKey(input.decision);
           const k = recKey(current.id, dk);
-          if (plan) {
-            plan.set(k, { id: current.id, decisionKey: dk, pair: dk === decisionKey(current.decision), input });
-            return null;
-          }
-          const rec = recording!.get(k);
-          used.set(k, rec ?? null);
+          if (plan) plan.set(k, { id: current.id, decisionKey: dk, pair: dk === decisionKey(current.decision), input });
+          const rec = recording?.get(k) ?? null;
+          used.set(dk, rec);
           return (rec?.result ?? null) as AdjudicationResult | null;
         }
       : null;
 
   return {
     name: recording ? 'guard (recorded LLM)' : plan ? 'guard (planning a recording)' : 'guard (deterministic)',
+    reference: SHIPPED,
     async prepare(items) {
-      const g = await load();
-      if (!g) throw new GuardUnavailable();
-      guard = g;
       corpus = await buildCorpus(items);
     },
     async signals(item) {
-      const ref = corpus.rowOf(item.decision).ref;
-      const out: GuardSignals = {};
+      const pair = corpus.rowOf(item.decision);
+      const pairKey = decisionKey(item.decision);
+      const text = itemText(item);
+      // same retrieval call as runGuard's first step, so a miss there is reported apart from the later stages
+      const hits = await searchDecisions(corpus.db, {
+        text: text.slice(0, THRESHOLDS.textMaxChars),
+        statuses: ['ACCEPTED'],
+        scope: { project: item.workItem.project, labels: [] },
+        limit: THRESHOLDS.topK,
+      });
+      const out: GuardSignals = { retrieved: hits.some((h) => h.decision.id === pair.id), points: {} };
       for (const t of guardPoints()) {
-        // shortcut: assumes thresholds.ts exports a mutable THRESHOLDS {tauR,tauP,tauC}; reconcile at integration
-        if (guard.thresholds && !Object.isFrozen(guard.thresholds)) Object.assign(guard.thresholds, t);
+        // τ_c only reaches the LLM verdict fusion, so without an adjudicator its runs are identical
+        const same = adjudicate ? undefined : out.points[pointKey({ ...t, tauC: GUARD_GRID.tauC[0] })];
+        if (same) {
+          out.points[pointKey(t)] = same;
+          continue;
+        }
         current = item;
         used = new Map();
-        const res = await guard.runGuard(
-          { db: corpus.db, adjudicator, thresholds: t },
-          { issueKey: null, text: itemText(item), project: item.workItem.project },
-          { mode: 'dryRun', maxAdjudications: MAX_ADJUDICATIONS },
+        const res = await runGuard(
+          { db: corpus.db, adjudicate, thresholds: toThresholds(t) },
+          { issueKey: null, text, project: item.workItem.project },
+          { mode: 'dryRun', maxAdjudications: MAX_ADJUDICATIONS, budgetMs: THRESHOLDS.budgetMs.persist },
         );
-        const f = findingsOf(res).find((x) => x.decisionId === ref);
+        const f = res.findings.find((x) => x.decisionId === pair.ref);
+        const llm = used.get(pairKey)?.result;
         const calls = [...used.values()].filter((c): c is RecordedCall => c !== null);
-        out[pointKey(t)] = {
+        out.points[pointKey(t)] = {
           label: f ? LABEL_OF[f.verdict] : 'UNRELATED',
           verdict: f?.verdict ?? null,
           confidence: f?.confidence ?? null,
           verified: f?.verified ?? null,
+          path: llm ? (llm.verified ? 'verified' : 'llm-unverified') : f ? 'deterministic' : 'not-judged',
+          unexpectedConflicts: res.findings
+            .filter((x) => x.verdict === 'CONFLICT' && x.decisionId !== pair.ref)
+            .map((x) => x.decisionId),
           calls: calls.length,
           misses: used.size - calls.length,
           costMicroUsd: calls.reduce((s, c) => s + callCost(c), 0),
@@ -251,9 +237,13 @@ export function guardClassifier(
       return out;
     },
     grid: () => guardPoints(),
-    decide: (s, t) => s[pointKey(t)]!.label,
-    cost: (s, t) => s[pointKey(t)]!.costMicroUsd,
-    describe: (s, t) => s[pointKey(t)],
+    decide: (s, t) => s.points[pointKey(t)]!.label,
+    diagnose: (s, t) => {
+      const p = s.points[pointKey(t)]!;
+      return { retrieved: s.retrieved, path: p.path, unexpectedConflicts: p.unexpectedConflicts.length };
+    },
+    cost: (s, t) => s.points[pointKey(t)]!.costMicroUsd,
+    describe: (s, t) => ({ retrieved: s.retrieved, ...s.points[pointKey(t)] }),
   };
 }
 

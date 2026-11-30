@@ -23,6 +23,19 @@ export interface Classifier<S = unknown, T = unknown> {
   cost?(signals: S, thresholds: T): number;
   /** What the report shows per item at the chosen thresholds; default = the raw signals. */
   describe?(signals: S, thresholds: T): unknown;
+  /** Pipeline classifiers: where an item was lost, and the false alarms a user sees beyond the labelled pair. */
+  diagnose?(signals: S, thresholds: T): Diagnosis;
+  /** Thresholds the product ships today (must be a grid point), reported next to the tuned ones. */
+  readonly reference?: T;
+}
+
+export interface Diagnosis {
+  /** the pair's decision is in the top-k retrieval */
+  retrieved: boolean;
+  /** how the pair's verdict was reached: LLM (verified quotes or not), deterministic fallback, or never judged */
+  path: 'verified' | 'llm-unverified' | 'deterministic' | 'not-judged';
+  /** CONFLICT findings on other decisions of the shared corpus: counted as CONFLICT false positives */
+  unexpectedConflicts: number;
 }
 
 /** Same k as the production guard (architecture §5.2). */
