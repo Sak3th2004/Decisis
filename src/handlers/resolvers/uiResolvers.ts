@@ -9,7 +9,11 @@ import { log } from '../../platform/log';
 import { userAri } from '../../twg/client';
 import { twgAsUser } from '../../twg/forge';
 import { USER_TEAMS, type TeamNode } from '../../twg/queries';
-import { listDecisions, pageDecisionCount, pageDecisions } from '../../ui-api/decisions';
+import { listDecisions, pageDecisionCount, pageDecisions, registerFacets } from '../../ui-api/decisions';
+import { getDashboard } from '../../ui-api/dashboard';
+import { decisionDetail } from '../../ui-api/detail';
+import { healthOf } from '../../domain/health';
+import { contradictionsFor } from '../../guard/radar';
 import { createVisibility } from '../../actions/visibility';
 import { SourcesRepo } from '../../db/sources';
 import { probe, readIssue } from '../actions/router';
@@ -111,8 +115,30 @@ const registerPath = () => {
 resolver.define('listDecisions', ({ payload, context }) => {
   // the Confluence macro shows the decisions of the space it sits in
   const space: unknown = context.extension?.space?.key;
-  return listDecisions(forgeDb, payload, userNames, typeof space === 'string' ? space : undefined);
+  return listDecisions(
+    forgeDb,
+    payload,
+    userNames,
+    typeof space === 'string' ? space : undefined,
+    createVisibility(probe),
+  );
 });
+
+resolver.define('getRegisterFacets', () => registerFacets(forgeDb, userNames, createVisibility(probe)));
+
+// The impact graph loads separately (getImpactGraph) so Teamwork Graph latency never holds up the page.
+resolver.define('getDecisionDetail', ({ payload }) =>
+  decisionDetail(forgeDb, payload, {
+    visibility: createVisibility(probe),
+    userNames,
+    health: (db, id) => healthOf(db, id),
+    contradictions: contradictionsFor,
+  }),
+);
+
+resolver.define('getDashboard', () =>
+  getDashboard(forgeDb, { visibility: createVisibility(probe), spend: () => spend.status() }),
+);
 
 resolver.define('getPageDecisions', ({ payload }) => pageDecisions(forgeDb, payload, canViewPage, registerPath()));
 

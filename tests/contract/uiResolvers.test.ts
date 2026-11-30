@@ -47,7 +47,10 @@ describe('listDecisions', () => {
   });
 
   it('returns an empty first page on an empty register', async () => {
-    expect(await listDecisions(db, undefined, noNames)).toEqual({ ok: true, data: { items: [], nextCursor: null } });
+    expect(await listDecisions(db, undefined, noNames)).toEqual({
+      ok: true,
+      data: { items: [], nextCursor: null, topOnly: false, hidden: 0 },
+    });
   });
 
   it('returns rows with sources, owner names and keyset pages, newest activity first', async () => {
@@ -68,6 +71,8 @@ describe('listDecisions', () => {
 
     const second = await listDecisions(db, { limit: 2, cursor: first.data.nextCursor }, names);
     expect(second.ok && second.data).toEqual({
+      topOnly: false,
+      hidden: 0,
       nextCursor: null,
       items: [
         expect.objectContaining({
@@ -96,7 +101,12 @@ describe('listDecisions', () => {
     const d = await repo.create(newDecision(), null);
     await repo.create(newDecision(), null);
     const hit = await listDecisions(db, { query: ` ${d.ref.toLowerCase()} ` }, noNames);
-    expect(hit.ok && hit.data).toEqual({ items: [expect.objectContaining({ id: d.id })], nextCursor: null });
+    expect(hit.ok && hit.data).toEqual({
+      items: [expect.objectContaining({ id: d.id })],
+      nextCursor: null,
+      topOnly: false,
+      hidden: 0,
+    });
     const miss = await listDecisions(db, { query: d.ref, status: ['REJECTED'] }, noNames);
     expect(miss.ok && miss.data.items).toEqual([]);
     const none = await listDecisions(db, { query: `${d.ref}99` }, noNames);
@@ -112,7 +122,12 @@ describe('listDecisions', () => {
     await indexDecision(db, soap.id);
     await indexDecision(db, other.id);
     const r = await listDecisions(db, { query: 'soap endpoints' }, noNames);
-    expect(r.ok && r.data).toEqual({ items: [expect.objectContaining({ id: soap.id })], nextCursor: null });
+    expect(r.ok && r.data).toEqual({
+      items: [expect.objectContaining({ id: soap.id })],
+      nextCursor: null,
+      topOnly: false,
+      hidden: 0,
+    });
   });
 
   it('applies the macro space when the caller gives none', async () => {
