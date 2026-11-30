@@ -1,10 +1,20 @@
 import { DecisionSource, SourceType } from '../contracts';
 import { uuidv7 } from '../platform/ids';
-import { chunk, fromSqlDate, isDuplicateKey, placeholders, toSqlDate, type Db } from './db';
+import { chunk, fromSqlDate, fromSqlDateOrNull, isDuplicateKey, placeholders, toSqlDate, type Db } from './db';
 
 export interface SourceRow extends DecisionSource {
   id: string;
   decisionId: string;
+}
+
+/** Enrichment freshness of one source row (kept out of SourceRow so it never reaches API outputs). */
+export interface SourceFreshness {
+  id: string;
+  decisionId: string;
+  /** context hash at the last successful enrichment from this source; null = never */
+  contextHash: string | null;
+  /** last context-driven re-enrichment attempt */
+  refreshedAt: string | null;
 }
 
 // Column limits the contract does not carry.
@@ -91,6 +101,43 @@ export class SourcesRepo {
       [productRef, ...sourceTypes],
     );
     return rows.map(toRow);
+  }
+
+  /** Distinct product refs of the given source types after `after`, in order: a resumable sweep over stored sources. */
+  async listProductRefs(sourceTypes: readonly SourceType[], after: string | null, limit: number): Promise<string[]> {
+    if (sourceTypes.length === 0) return [];
+    const n = Math.min(Math.max(Math.trunc(limit), 1), 500); // inlined: some protocol paths reject a bound LIMIT
+    const rows = await this.db.query<Raw>(
+      `SELECT DISTINCT product_ref FROM decision_sources WHERE source_type IN (${placeholders(sourceTypes.length)}) AND product_ref > ? ORDER BY product_ref LIMIT ${n}`,
+      [...sourceTypes, after ?? ''],
+    );
+    return rows.map((r) => String(r.product_ref));
+  }
+
+  async freshness(decisionIds: readonly string[]): Promise<SourceFreshness[]> {
+    const out: SourceFreshness[] = [];
+    for (const ids of chunk([...new Set(decisionIds)], 500)) {
+      const rows = await this.db.query<Raw>(
+        `SELECT id, decision_id, context_hash, refreshed_at FROM decision_sources WHERE decision_id IN (${placeholders(ids.length)})`,
+        ids,
+      );
+      for (const r of rows)
+        out.push({
+          id: String(r.id),
+          decisionId: String(r.decision_id),
+          contextHash: r.context_hash == null ? null : String(r.context_hash),
+          refreshedAt: fromSqlDateOrNull(r.refreshed_at),
+        });
+    }
+    return out;
+  }
+
+  async setContextHash(sourceId: string, contextHash: string): Promise<void> {
+    await this.db.exec('UPDATE decision_sources SET context_hash = ? WHERE id = ?', [contextHash, sourceId]);
+  }
+
+  async setRefreshedAt(sourceId: string, at: Date): Promise<void> {
+    await this.db.exec('UPDATE decision_sources SET refreshed_at = ? WHERE id = ?', [toSqlDate(at), sourceId]);
   }
 
   listByDecision(decisionId: string): Promise<SourceRow[]> {

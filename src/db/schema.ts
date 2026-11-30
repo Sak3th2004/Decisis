@@ -161,4 +161,14 @@ export const MIGRATIONS: ReadonlyArray<readonly [name: string, ddl: string]> = [
       reserved_at BIGINT NOT NULL
     )`,
   ],
+  [
+    'v013_source_context_hash',
+    // hash of the heading path + surrounding text the decision was last enriched with (null = never enriched)
+    'ALTER TABLE decision_sources ADD COLUMN IF NOT EXISTS context_hash CHAR(64) NULL',
+  ],
+  [
+    'v014_source_refreshed_at',
+    // last context-driven re-enrichment attempt for this source: throttles re-enrichment to once per 24 h
+    'ALTER TABLE decision_sources ADD COLUMN IF NOT EXISTS refreshed_at DATETIME NULL',
+  ],
 ];

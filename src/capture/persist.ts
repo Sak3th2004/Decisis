@@ -6,11 +6,12 @@ import type { Db } from '../db/db';
 import { DecisionsRepo, type DecisionRow } from '../db/decisions';
 import { EventsRepo } from '../db/events';
 import { PredicatesRepo } from '../db/predicates';
-import { SourcesRepo } from '../db/sources';
+import { SourcesRepo, type SourceFreshness } from '../db/sources';
 import { checkContradictions } from '../guard/radar';
 import { log } from '../platform/log';
 import { indexDecision } from '../retrieval/indexer';
 import { oneLine } from './adf/decisions';
+import { hashContext } from './candidates';
 import { diffSources, type StoredSource } from './diff';
 
 export type Enrich = (c: DecisionCandidate) => Promise<EnrichedDecision | null>;
@@ -29,7 +30,20 @@ export interface CaptureSummary {
   unchanged: number;
   removed: number;
   enriched: number;
+  /** context-driven re-enrichment attempts of unchanged decisions */
+  refreshed: number;
 }
+
+/** Re-enrichment of an unchanged decision whose surrounding text changed (or that was never enriched). */
+export const REFRESH = {
+  /** at most one attempt per decision in this window, whatever the outcome */
+  intervalMs: 24 * 60 * 60 * 1000,
+  /** attempts per capture job; the rest wait for the next capture of the ref */
+  perJob: 5,
+} as const;
+
+type EnrichReason = 'captured' | 'edited' | 'never-enriched' | 'context-changed';
+const CLOSED = new Set(['SUPERSEDED', 'DEPRECATED', 'REJECTED']);
 
 /** Which stored sources a job's candidates replace: every source type that job kind can produce for its ref. */
 export function captureTarget(job: CaptureJob): CaptureTarget {
@@ -76,7 +90,15 @@ export async function persistCapture(
   const sources = new SourcesRepo(db);
   const predicates = new PredicatesRepo(db);
   const events = new EventsRepo(db);
-  const sum: CaptureSummary = { created: 0, attached: 0, edited: 0, unchanged: 0, removed: 0, enriched: 0 };
+  const sum: CaptureSummary = {
+    created: 0,
+    attached: 0,
+    edited: 0,
+    unchanged: 0,
+    removed: 0,
+    enriched: 0,
+    refreshed: 0,
+  };
 
   const stored = await sources.listByProductRef(target.productRef, target.sourceTypes);
   const rows = new Map((await decisions.getByIds([...new Set(stored.map((s) => s.decisionId))])).map((d) => [d.id, d]));
@@ -92,8 +114,17 @@ export async function persistCapture(
   );
   sum.unchanged = diff.unchanged.length;
 
-  /** Enrich (null = store unenriched), write predicates, then index the resulting version. */
-  const enrichAndIndex = async (d: DecisionRow, c: DecisionCandidate, edited: boolean) => {
+  /**
+   * Enrich (null = store unenriched), write predicates, then index the resulting version. A successful enrichment
+   * stamps the source's context hash. A failed refresh changes nothing, so it is neither re-indexed nor radar-checked;
+   * a refresh keeps the statement, so the contradiction radar (more AI calls) only runs for new or edited statements.
+   */
+  const enrichAndIndex = async (
+    d: DecisionRow,
+    c: DecisionCandidate,
+    reason: EnrichReason,
+    sourceId: string | null,
+  ) => {
     const e = await enrich(c).catch((err: unknown) => {
       log.warn('capture.enrich.failed', { ref: d.ref, message: err instanceof Error ? err.message : String(err) });
       return null;
@@ -110,19 +141,20 @@ export async function persistCapture(
           scope: e.scope,
           ownerAccountId: e.ownerHint ?? d.ownerAccountId,
         },
-        { type: 'ENRICHED', actorAccountId: null, payload: { predicates: e.predicates.length } },
+        { type: 'ENRICHED', actorAccountId: null, payload: { predicates: e.predicates.length, reason } },
         now(),
       );
+      if (sourceId) await sources.setContextHash(sourceId, hashContext(c));
       sum.enriched++;
-    } else if (edited) {
+    } else if (reason === 'edited') {
       // Unenriched edit: keep only the predicates whose quote still appears in the new source text.
       const text = norm(`${c.statement}\n${c.source.excerpt}`);
       const old = await predicates.listByDecision(d.id);
       const kept = old.filter((p) => text.includes(norm(p.quote)));
       if (kept.length !== old.length) await predicates.replaceForDecision(d.id, kept);
-    }
+    } else if (reason !== 'captured') return;
     await indexDecision(db, d.id);
-    await radar(db, d.id);
+    if (reason === 'captured' || reason === 'edited') await radar(db, d.id);
   };
 
   for (const { candidate: c, contentHash } of diff.created) {
@@ -153,7 +185,7 @@ export async function persistCapture(
       continue;
     }
     sum.created++;
-    await enrichAndIndex(d, c, false);
+    await enrichAndIndex(d, c, 'captured', source.decisionId === d.id ? source.id : null);
   }
 
   for (const { candidate: c, previous, contentHash } of diff.edited) {
@@ -175,9 +207,36 @@ export async function persistCapture(
       },
       now(),
     );
-    await sources.upsert(d.id, c.source);
+    const { source } = await sources.upsert(d.id, c.source);
     sum.edited++;
-    await enrichAndIndex(next, c, true);
+    await enrichAndIndex(next, c, 'edited', source.id);
+  }
+
+  // Unchanged statements: re-enrich only when the text around them changed since their last enrichment (a never
+  // enriched source has no hash), at most once per decision per REFRESH.intervalMs and REFRESH.perJob per job.
+  const touched = new Set(diff.edited.map((m) => m.previous.decisionId));
+  const pending = diff.unchanged.flatMap((m) => {
+    const src = stored.find(
+      (s) => s.sourceType === m.candidate.source.sourceType && s.localId === m.candidate.source.localId,
+    );
+    return src && !touched.has(src.decisionId) ? [{ c: m.candidate, src, hash: hashContext(m.candidate) }] : [];
+  });
+  const fresh = pending.length ? await sources.freshness(pending.map((p) => p.src.decisionId)) : [];
+  const stamped = new Map(fresh.map((f) => [f.id, f.contextHash]));
+  for (const { c, src, hash } of pending) {
+    if (sum.refreshed >= REFRESH.perJob) break;
+    const d = rows.get(src.decisionId);
+    if (!d || CLOSED.has(d.status) || stamped.get(src.id) === hash) continue;
+    const t = now();
+    const recent = (f: SourceFreshness) =>
+      f.decisionId === d.id && f.refreshedAt !== null && t.getTime() - Date.parse(f.refreshedAt) < REFRESH.intervalMs;
+    if (fresh.some(recent)) continue;
+    // Stamp the attempt first: a refused or failed call must not be retried on every capture.
+    await sources.setRefreshedAt(src.id, t);
+    fresh.push({ id: src.id, decisionId: d.id, contextHash: null, refreshedAt: t.toISOString() });
+    const enrichedBefore = (await events.listByDecision(d.id, { types: ['ENRICHED'], limit: 1 })).length > 0;
+    sum.refreshed++;
+    await enrichAndIndex(d, c, enrichedBefore ? 'context-changed' : 'never-enriched', src.id);
   }
 
   for (const r of diff.removed) {

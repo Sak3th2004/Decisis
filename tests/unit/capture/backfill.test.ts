@@ -4,10 +4,15 @@ import {
   JOBS_PER_RUN,
   parseCqlPage,
   parseJqlPage,
+  RECONCILE_JQL,
+  RECONCILE_KEY,
+  reconcileCql,
   RUN_BUDGET_MS,
   runBackfill,
   startBackfill,
   statusKey,
+  sweepPages,
+  SWEEP_PAGE,
   type BackfillDeps,
   type BackfillStatus,
   type SearchPage,
@@ -19,6 +24,7 @@ function harness(pages: (SearchPage | null)[], tick = 1_000) {
   let clock = Date.parse('2026-11-29T10:00:00.000Z');
   const kv = new Map<string, BackfillStatus>();
   const captured: CaptureJob[] = [];
+  const guarded: string[] = [];
   const pushed: { job: BackfillJob; delay?: number }[] = [];
   const deps: BackfillDeps = {
     async search(_t, _k, cursor) {
@@ -28,12 +34,13 @@ function harness(pages: (SearchPage | null)[], tick = 1_000) {
       return p;
     },
     enqueueCaptures: async (jobs) => void captured.push(...jobs),
+    enqueueGuards: async (keys) => void guarded.push(...keys),
     pushBackfill: async (job, delay) => void pushed.push({ job, delay }),
     getStatus: async (t, k) => kv.get(statusKey(t, k)) ?? null,
     setStatus: async (s) => void kv.set(statusKey(s.target, s.key), s),
     now: () => clock,
   };
-  return { deps, captured, pushed, kv, advance: (ms: number) => (clock += ms) };
+  return { deps, captured, guarded, pushed, kv, advance: (ms: number) => (clock += ms) };
 }
 
 const pageJobs = (from: number, n: number): CaptureJob[] =>
@@ -132,6 +139,52 @@ const decided = {
   ],
 };
 
+describe('nightly reconcile', () => {
+  it('queries only the last 26 h, within captureSpaces, never with unsafe keys', () => {
+    expect(reconcileCql([])).toBe('type = page and lastmodified >= now("-26h")');
+    expect(reconcileCql(['ENG', 'OPS'])).toBe('type = page and lastmodified >= now("-26h") and space in ("ENG","OPS")');
+    expect(reconcileCql(['ENG', 'X" or type = blogpost', '_recent'])).toBe(
+      'type = page and lastmodified >= now("-26h") and space in ("ENG")',
+    );
+    expect(reconcileCql(['bad"key'])).toContain('id = 0');
+    expect(RECONCILE_JQL).toBe('updated >= -26h ORDER BY key ASC');
+  });
+
+  it('guard jobs count towards the per-run cap; the rest continue on the cursor', async () => {
+    const page = (i: number): SearchPage => ({
+      scanned: 50,
+      jobs: pageJobs(i * 10, 10),
+      guards: Array.from({ length: 40 }, (_, g) => `G${i}-${g}`),
+      next: i < 5 ? String(i + 1) : null,
+    });
+    const h = harness(Array.from({ length: 6 }, (_, i) => page(i)));
+    await startBackfill(h.deps, 'project', RECONCILE_KEY);
+    await runBackfill(h.deps, h.pushed.shift()!.job);
+    expect(h.captured.length + h.guarded.length).toBe(JOBS_PER_RUN);
+    expect(h.pushed).toEqual([{ job: expect.objectContaining({ cursor: '4' }), delay: CONTINUE_DELAY_S }]);
+    await drain(h);
+    expect(h.captured).toHaveLength(60);
+    expect(h.guarded).toHaveLength(240);
+    expect(h.kv.get(statusKey('project', RECONCILE_KEY))).toMatchObject({ done: true, enqueued: 300 });
+  });
+
+  it('sweep: flags only gone pages, resumes after the last ref, enqueues nothing', async () => {
+    const refs = Array.from({ length: SWEEP_PAGE + 3 }, (_, i) => String(1000 + i));
+    const removed: string[] = [];
+    const deps = {
+      listPageRefs: async (after: string | null, limit: number) =>
+        refs.filter((r) => after === null || r > after).slice(0, limit),
+      pageGone: async (id: string) => id === '1001' || id === '1051',
+      removePage: async (id: string) => void removed.push(id),
+    };
+    const first = await sweepPages(deps, null);
+    expect(first).toEqual({ scanned: SWEEP_PAGE, jobs: [], next: refs[SWEEP_PAGE - 1] });
+    const second = await sweepPages(deps, first.next);
+    expect(second).toEqual({ scanned: 3, jobs: [], next: null });
+    expect(removed).toEqual(['1001', '1051']);
+  });
+});
+
 describe('search parsing', () => {
   it('CQL: page jobs and the cursor from _links.next', () => {
     const p = parseCqlPage(
@@ -148,6 +201,38 @@ describe('search parsing', () => {
     expect(p).toEqual({ scanned: 3, jobs: [{ kind: 'page', pageId: '101', spaceKey: 'ENG' }], next: 'abc==' });
     expect(parseCqlPage({ results: [], _links: {} }, 'ENG').next).toBeNull();
     expect(() => parseCqlPage({ nope: 1 }, 'ENG')).toThrow();
+  });
+
+  it('CQL across spaces: the space comes from the result, then its container URL; none → skipped', () => {
+    const p = parseCqlPage(
+      {
+        results: [
+          { content: { id: '201', type: 'page', space: { key: 'OPS' } } },
+          { content: { id: '202', type: 'page' }, resultGlobalContainer: { title: 'Eng', displayUrl: '/spaces/ENG' } },
+          { content: { id: '203', type: 'page' } },
+        ],
+      },
+      null,
+    );
+    expect(p.jobs).toEqual([
+      { kind: 'page', pageId: '201', spaceKey: 'OPS' },
+      { kind: 'page', pageId: '202', spaceKey: 'ENG' },
+    ]);
+  });
+
+  it('JQL reconcile: guard keys only for allowed projects, capture jobs unchanged', () => {
+    const p = parseJqlPage(
+      {
+        issues: [
+          { key: 'PAY-1', fields: { project: { key: 'PAY' }, description: adf(decided) } },
+          { key: 'OPS-1', fields: { project: { key: 'OPS' }, description: null } },
+          { key: 'ENG-1', fields: { project: { key: 'ENG' }, description: null } },
+        ],
+      },
+      (project) => project !== 'ENG',
+    );
+    expect(p.guards).toEqual(['PAY-1', 'OPS-1']);
+    expect(p.jobs).toEqual([{ kind: 'issue', issueKey: 'PAY-1', field: 'description' }]);
   });
 
   it('JQL: only descriptions/comments that hold a decision, never app comments', () => {

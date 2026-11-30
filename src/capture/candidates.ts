@@ -27,6 +27,10 @@ export function hashStatement(text: string): string {
   return createHash('sha256').update(norm).digest('hex');
 }
 
+/** Hash of what enrichment reads besides the statement (heading path + surrounding text): drives re-enrichment. */
+export const hashContext = (c: Pick<DecisionCandidate, 'headingPath' | 'context'>): string =>
+  hashStatement(`${c.headingPath.join(' / ')}\n${c.context}`);
+
 function candidate(
   sourceType: SourceType,
   localId: string | null,
