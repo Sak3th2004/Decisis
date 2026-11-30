@@ -326,6 +326,35 @@ th {
 .notice-warning {
   background: var(--ds-background-warning, #fff7d6);
 }
+.manage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-100, 8px);
+  margin: var(--ds-space-200, 16px) 0;
+  padding: var(--ds-space-200, 16px);
+  border: var(--ds-border-width, 1px) solid var(--ds-border, #091e4224);
+  border-radius: var(--ds-radius-medium, 6px);
+  background: var(--ds-surface, #ffffff);
+}
+.manage-title {
+  margin: 0;
+  font: var(--ds-font-heading-xsmall, normal 600 14px/16px ui-sans-serif, system-ui, sans-serif);
+}
+.manage p {
+  margin: 0;
+}
+.manage .field input {
+  max-width: 480px;
+}
+.manage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ds-space-100, 8px);
+}
+.manage-error {
+  color: var(--ds-text-danger, #ae2e24);
+}
 .error-state {
   margin: var(--ds-space-200, 16px) 0;
   padding: var(--ds-space-200, 16px);

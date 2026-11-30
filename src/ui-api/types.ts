@@ -186,6 +186,10 @@ export interface DecisionDetail {
   contradictions?: Contradiction[];
   /** optional blocks whose data could not be loaded right now (shown as a partial state, never as "none") */
   unavailable: ('health' | 'contradictions')[];
+  /** the caller may change this decision's status (owner, source author or Jira administrator) */
+  canManage: boolean;
+  /** statuses the caller may move it to; SUPERSEDED means "superseded by another decision" */
+  allowedTransitions: DecisionStatus[];
 }
 
 // ---------- Dashboard ----------

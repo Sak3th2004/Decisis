@@ -23,6 +23,8 @@ import { CALL_TIMEOUT_MS, withTimeout } from '../../actions/limits';
 import { getImpactGraph } from '../../ui-api/impact';
 import { getIssueGuard, recheckIssue, resolveConflict, type IssueView, type JiraAccess } from '../../ui-api/guard';
 import { recordDecision } from '../../ui-api/record';
+import { changeDecisionStatus, supersedeDecision } from '../../ui-api/lifecycle';
+import { enqueueGuard } from '../../guard/queue';
 import { guardDeps } from './guardWiring';
 
 const resolver = new Resolver();
@@ -126,14 +128,33 @@ resolver.define('listDecisions', ({ payload, context }) => {
 
 resolver.define('getRegisterFacets', () => registerFacets(forgeDb, userNames, createVisibility(probe)));
 
+// Jira administrator, asked as the caller (may manage any decision they can view).
+async function isJiraAdmin(): Promise<boolean> {
+  const res = await api
+    .asUser()
+    .requestJira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`, { headers: { Accept: 'application/json' } });
+  if (!res.ok) return false;
+  const body = (await res.json()) as { permissions?: { ADMINISTER?: { havePermission?: boolean } } };
+  return body.permissions?.ADMINISTER?.havePermission === true;
+}
+
 // The impact graph loads separately (getImpactGraph) so Teamwork Graph latency never holds up the page.
-resolver.define('getDecisionDetail', ({ payload }) =>
+resolver.define('getDecisionDetail', ({ payload, context }) =>
   decisionDetail(forgeDb, payload, {
     visibility: createVisibility(probe),
     userNames,
     health: (db, id) => healthOf(db, id),
     contradictions: contradictionsFor,
+    manager: { accountId: context.accountId, isAdmin: isJiraAdmin },
   }),
+);
+
+const lifecycleEnv = () => ({ visibility: createVisibility(probe), isAdmin: isJiraAdmin, enqueueGuard });
+resolver.define('changeDecisionStatus', ({ payload, context }) =>
+  changeDecisionStatus(forgeDb, payload, context.accountId, lifecycleEnv()),
+);
+resolver.define('supersedeDecision', ({ payload, context }) =>
+  supersedeDecision(forgeDb, payload, context.accountId, lifecycleEnv()),
 );
 
 resolver.define('getDashboard', () =>
