@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../../src/contracts';
-import { getAdjudicator } from '../../../src/guard/adjudicator';
 import { conflictCommentBody } from '../../../src/guard/comment';
 import { guardJobFor, guardProjectAllowed } from '../../../src/guard/events';
 import { similarity } from '../../../src/guard/precedents';
@@ -108,10 +107,6 @@ describe('conflictCommentBody', () => {
     expect(nodes[1]).toEqual({ type: 'text', text: 'DEC-4' });
     expect((nodes[2]!.text as string).length).toBeLessThan(320);
   });
-});
-
-it('getAdjudicator is deterministic mode until the LLM adjudicator is connected', () => {
-  expect(getAdjudicator()).toBeNull();
 });
 
 it('similarity is a 0..1 set cosine', () => {
