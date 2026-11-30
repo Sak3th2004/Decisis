@@ -4,12 +4,12 @@ import { createHash } from 'node:crypto';
 import type { AdjudicationResult, Adjudicator, DecisionRecord, FindingWithPrecedents, Verdict } from '../contracts';
 import { ConflictsRepo, type ConflictRow } from '../db/conflicts';
 import { DbError, type Db } from '../db/db';
-import { DecisionsRepo } from '../db/decisions';
+import { DecisionsRepo, type DecisionRow } from '../db/decisions';
 import { EventsRepo } from '../db/events';
 import { LinksRepo } from '../db/links';
 import { PredicatesRepo } from '../db/predicates';
 import { normalizeText } from '../intelligence/quote';
-import { searchDecisions, type SearchHit as DecisionHit } from '../retrieval/search';
+import { searchDecisions } from '../retrieval/search';
 import { findPrecedents } from './precedents';
 import { checkDecision, type PredicateEvaluation } from './predicates';
 import { THRESHOLDS, type Thresholds } from './thresholds';
@@ -84,6 +84,7 @@ const DETERMINISTIC_EXPLANATION: Record<string, string> = {
     'Possibly related (not verified): the work item seems to skip or remove something this decision requires.',
   alignment: 'Related (not verified): the work item touches this decision and appears to follow it.',
   mention: 'Related (not verified): the work item touches the subject of this decision.',
+  none: 'Not related any more (not verified): the work item no longer touches this decision.',
 };
 
 /**
@@ -93,7 +94,14 @@ const DETERMINISTIC_EXPLANATION: Record<string, string> = {
  */
 export function fuseVerdict(
   res: AdjudicationResult | null,
-  c: { bm25Norm: number; pre: number; ev: PredicateEvaluation; statement: string },
+  c: {
+    bm25Norm: number;
+    pre: number;
+    ev: PredicateEvaluation;
+    statement: string;
+    /** re-judging a conflict already raised on this work item (it may sit below the retrieval cut) */
+    recheck?: boolean;
+  },
   t: Thresholds = THRESHOLDS,
 ): Fused {
   if (res) {
@@ -109,14 +117,17 @@ export function fuseVerdict(
     };
   }
   const ev = c.ev.evidence;
-  const conflict = c.ev.tension >= t.deterministicTension && c.bm25Norm >= t.deterministicMinBm25;
+  // a raised conflict is judged on the text alone: retrieval closeness decides whether to look, not the verdict
+  const conflict = c.ev.tension >= t.deterministicTension && (c.recheck || c.bm25Norm >= t.deterministicMinBm25);
+  // a re-check the text no longer even brings to the prefilter is unrelated, not a vague mention
+  const gone = !conflict && c.recheck && c.pre < t.prefilterMin;
   return {
-    verdict: conflict ? 'CONFLICT' : 'RELATED',
+    verdict: conflict ? 'CONFLICT' : gone ? 'UNRELATED' : 'RELATED',
     confidence: round3(c.pre),
     verified: false,
     decisionQuote: ev?.decisionQuote ?? c.statement,
     workItemQuote: ev?.workItemQuote ?? '',
-    explanation: DETERMINISTIC_EXPLANATION[ev?.kind ?? 'mention']!,
+    explanation: DETERMINISTIC_EXPLANATION[gone ? 'none' : (ev?.kind ?? 'mention')]!,
   };
 }
 
@@ -149,17 +160,24 @@ export async function runGuard(deps: GuardDeps, input: GuardInput, opts: GuardOp
     raised: [],
     stats: { retrieved: 0, candidates: 0, adjudicated: 0, reused: 0, deterministic: 0 },
   };
-  const candidates = text.trim() ? await findCandidates(deps.db, text, input, t, maxAdj, result.stats) : [];
-
   const decisions = new DecisionsRepo(deps.db);
   const conflicts = new ConflictsRepo(deps.db);
   const links = new LinksRepo(deps.db);
   const stored = input.issueKey ? await conflicts.listByIssue(input.issueKey) : [];
+  // persist: every decision with an OPEN conflict from an earlier text is judged again on this one
+  const recheck = new Set(
+    persist
+      ? stored
+          .filter((r) => r.state === 'OPEN' && r.verdict === 'CONFLICT' && r.issueTextHash !== hash)
+          .map((r) => r.decisionId)
+      : [],
+  );
+  const candidates = await findCandidates(deps.db, text, input, t, maxAdj, result.stats, recheck);
   /** decision id → what this run found, for closing stale conflicts */
-  const evaluated = new Map<string, { version: number; verdict: Verdict }>();
+  const evaluated = new Map<string, Judged>();
 
   for (const c of candidates) {
-    const d = c.hit.decision;
+    const d = c.decision;
     const record = await decisions.getRecord(d.id);
     if (!record) continue; // deleted between search and now
     const previous = stored.find(
@@ -212,7 +230,12 @@ export async function runGuard(deps: GuardDeps, input: GuardInput, opts: GuardOp
         )
         .catch(ignoreStale(row));
     }
-    evaluated.set(d.id, { version: d.version, verdict: fused.verdict });
+    evaluated.set(d.id, {
+      version: d.version,
+      conflict: fused.verdict === 'CONFLICT',
+      // an AI answer that could not be verified is not enough to close a raised conflict
+      clear: fused.verdict !== 'CONFLICT' && (fused.verified || DETERMINISTIC.has(fused.explanation)),
+    });
     if (fused.verdict === 'UNRELATED') continue;
 
     const url = record.sources[0]?.url ?? '';
@@ -254,9 +277,13 @@ export async function runGuard(deps: GuardDeps, input: GuardInput, opts: GuardOp
   return result;
 }
 
-type Candidate = { hit: DecisionHit; bm25Norm: number; ev: PredicateEvaluation; pre: number };
+type Candidate = { decision: DecisionRow; bm25Norm: number; ev: PredicateEvaluation; pre: number; recheck: boolean };
+type Judged = { version: number; conflict: boolean; clear: boolean };
 
-/** Retrieval → predicate tension → fused prefilter; the best `max` candidates. */
+/**
+ * Retrieval → predicate tension → fused prefilter; the best `max` candidates. Re-checks (decisions with a raised
+ * conflict on this work item) come first and skip the retrieval cut and the prefilter.
+ */
 async function findCandidates(
   db: Db,
   text: string,
@@ -264,31 +291,42 @@ async function findCandidates(
   t: Thresholds,
   max: number,
   stats: GuardResult['stats'],
+  recheck: ReadonlySet<string>,
 ): Promise<Candidate[]> {
   // ACCEPTED only: superseded, deprecated and proposed decisions never raise conflicts.
-  const hits = await searchDecisions(db, {
-    text,
-    statuses: ['ACCEPTED'],
-    scope: { project: input.project ?? null, labels: input.labels ?? [] },
-    limit: t.topK,
-  });
+  const hits = text.trim()
+    ? await searchDecisions(db, {
+        text,
+        statuses: ['ACCEPTED'],
+        scope: { project: input.project ?? null, labels: input.labels ?? [] },
+        limit: t.topK,
+      })
+    : [];
   stats.retrieved = hits.length;
   const top = hits[0]?.score ?? 0;
-  if (top <= 0) return [];
+  const missing = [...recheck].filter((id) => !hits.some((h) => h.decision.id === id));
+  const extra = missing.length
+    ? (await new DecisionsRepo(db).getByIds(missing)).filter((d) => d.status === 'ACCEPTED')
+    : [];
+  const pool = [...(top > 0 ? hits : []), ...extra.map((decision) => ({ decision, score: 0 }))];
+  if (pool.length === 0) return [];
 
-  const predicates = await new PredicatesRepo(db).listByDecisions(hits.map((h) => h.decision.id));
-  const candidates = hits
-    .map((h) => {
-      const bm25Norm = h.score / top;
+  const predicates = await new PredicatesRepo(db).listByDecisions(pool.map((h) => h.decision.id));
+  const scored = pool
+    .map(({ decision, score }) => {
+      const bm25Norm = top > 0 ? score / top : 0;
       const ev = checkDecision(
-        { statement: h.decision.statement, predicates: predicates.filter((p) => p.decisionId === h.decision.id) },
+        { statement: decision.statement, predicates: predicates.filter((p) => p.decisionId === decision.id) },
         text,
       );
-      return { hit: h, bm25Norm, ev, pre: t.weights.bm25 * bm25Norm + t.weights.predicate * ev.tension };
+      const pre = t.weights.bm25 * bm25Norm + t.weights.predicate * ev.tension;
+      return { decision, bm25Norm, ev, pre, recheck: recheck.has(decision.id) };
     })
-    .filter((c) => c.bm25Norm >= t.retrievalMin && c.pre >= t.prefilterMin)
-    .sort((a, b) => b.pre - a.pre)
-    .slice(0, max);
+    .sort((a, b) => b.pre - a.pre);
+  const candidates = [
+    ...scored.filter((c) => c.recheck),
+    ...scored.filter((c) => !c.recheck && c.bm25Norm >= t.retrievalMin && c.pre >= t.prefilterMin),
+  ].slice(0, max);
   stats.candidates = candidates.length;
   return candidates;
 }
@@ -312,23 +350,25 @@ const raisedEvent = (db: Db, row: ConflictRow, now: Date) =>
 
 /**
  * Closes OPEN conflicts that no longer describe the work item: one from an earlier text, or from an older version
- * of a decision this run evaluated again. The system resolves them with a note (history is kept); rows a human has
- * handled are never touched. Same text and no newer evaluation: kept, since a ranking cut is not a verdict.
+ * of the decision, once this run has judged the decision again on the current text. It is closed only when that
+ * judgement is a newer CONFLICT (replaced) or a verified / deterministic non-conflict; a decision that was not
+ * judged again (deleted, no longer accepted, over the per-run cap) keeps its conflict open. Rows a human has
+ * handled are never touched, and history is kept.
  */
 async function closeStale(
   conflicts: ConflictsRepo,
   stored: readonly ConflictRow[],
   hash: string,
-  evaluated: ReadonlyMap<string, { version: number; verdict: Verdict }>,
+  evaluated: ReadonlyMap<string, Judged>,
   now: Date,
 ): Promise<void> {
   for (const r of stored) {
     if (r.state !== 'OPEN' || r.verdict !== 'CONFLICT') continue;
     const current = evaluated.get(r.decisionId);
-    const textChanged = r.issueTextHash !== hash;
-    if (!textChanged && (!current || current.version === r.decisionVersion)) continue;
-    const note = `${textChanged ? 'Work item' : 'Decision'} changed; ${
-      current?.verdict === 'CONFLICT' ? 'replaced by a newer evaluation' : 'no longer conflicts'
+    if (!current || (r.issueTextHash === hash && r.decisionVersion === current.version)) continue;
+    if (!current.conflict && !current.clear) continue;
+    const note = `${r.issueTextHash !== hash ? 'Work item' : 'Decision'} changed; ${
+      current.conflict ? 'replaced by a newer evaluation' : 'no longer conflicts'
     }.`;
     await conflicts
       .transition(r.id, 'OPEN', { state: 'RESOLVED', resolvedBy: null, resolutionNote: note }, 'STATUS_CHANGED', now)

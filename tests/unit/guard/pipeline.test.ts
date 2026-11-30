@@ -386,14 +386,17 @@ describe('runGuard: stale conflicts after the work item changes', () => {
   it('issue rewritten to comply: the old OPEN conflict is resolved by the system, with history kept', async () => {
     const d = await decision(BROKERS);
     await persist(VIOLATING);
-    expect((await persist(COMPLIANT)).findings).toEqual([]);
-    expect(await rows()).toEqual([
-      expect.objectContaining({
-        state: 'RESOLVED',
-        resolvedBy: null,
-        resolutionNote: 'Work item changed; no longer conflicts.',
-      }),
-    ]);
+    const r = await persist(COMPLIANT);
+    expect(r.findings).toEqual([]);
+    expect(r.stats).toMatchObject({ retrieved: 0, candidates: 1 }); // re-judged although nothing retrieved it
+    const all = await rows();
+    expect(all.find((x) => x.verdict === 'CONFLICT')).toMatchObject({
+      state: 'RESOLVED',
+      resolvedBy: null,
+      resolutionNote: 'Work item changed; no longer conflicts.',
+    });
+    // the re-judgement of the new text is stored (unreported) for reuse
+    expect(all.find((x) => x.issueTextHash === r.textHash)).toMatchObject({ verdict: 'UNRELATED', verified: false });
     const [event] = await new EventsRepo(db).listByDecision(d.id, { types: ['STATUS_CHANGED'] });
     expect(event).toMatchObject({ actorAccountId: null, payload: { from: 'OPEN', to: 'RESOLVED' } });
   });
@@ -459,6 +462,40 @@ describe('runGuard: stale conflicts after the work item changes', () => {
     await persist(VIOLATING);
     await persist(VIOLATING, { maxAdjudications: 0 });
     expect((await rows())[0]!.state).toBe('OPEN');
+  });
+
+  it('a decision ranked below the cut after an edit that still conflicts stays OPEN (re-checked first)', async () => {
+    const d = await decision(BROKERS);
+    await persist(VIOLATING);
+    const other = await decision('Invoice PDF exports use the shared invoice PDF renderer and template.');
+    const edited = `Invoice PDF export: invoice PDF renderer, invoice PDF template.\n${VIOLATING}`;
+    // one retrieval slot and one adjudication: the other decision wins retrieval, the re-check still runs first
+    const deps = { db, adjudicate: null, thresholds: { ...THRESHOLDS, topK: 1 } };
+    const dry = await runGuard(deps, { issueKey: ISSUE, text: edited }, { mode: 'dryRun', maxAdjudications: 1 });
+    expect(dry.findings.map((f) => f.decisionId)).toEqual([other.ref]); // below the cut without the re-check
+    const r = await runGuard(deps, { issueKey: ISSUE, text: edited }, { mode: 'persist', maxAdjudications: 1 });
+    expect(r.stats.retrieved).toBe(1);
+    expect(r.findings.map((f) => [f.decisionId, f.verdict])).toEqual([[d.ref, 'CONFLICT']]);
+    expect(r.findings.map((f) => f.decisionId)).not.toContain(other.ref);
+    const open = (await rows()).filter((x) => x.state === 'OPEN' && x.verdict === 'CONFLICT');
+    expect(open.map((x) => [x.decisionId, x.issueTextHash])).toEqual([[d.id, r.textHash]]);
+    expect(r.raised).toEqual([]); // the same conflict: no second comment
+  });
+
+  it('an AI answer that could not be verified does not close a raised conflict', async () => {
+    await decision(BROKERS);
+    const first = await persist(VIOLATING);
+    const unverified = adjudicator({ verdict: verdict({ verdict: 'ALIGNED' }), verified: false });
+    await runGuard({ db, adjudicate: unverified }, { issueKey: ISSUE, text: COMPLIANT }, { mode: 'persist' });
+    expect(unverified).toHaveBeenCalledTimes(1);
+    expect(await new ConflictsRepo(db).getById(first.raised[0]!.conflictId)).toMatchObject({ state: 'OPEN' });
+    // a verified answer does
+    await runGuard(
+      { db, adjudicate: adjudicator({ verdict: verdict({ verdict: 'ALIGNED' }) }) },
+      { issueKey: ISSUE, text: `${COMPLIANT}.` },
+      { mode: 'persist' },
+    );
+    expect(await new ConflictsRepo(db).getById(first.raised[0]!.conflictId)).toMatchObject({ state: 'RESOLVED' });
   });
 });
 
