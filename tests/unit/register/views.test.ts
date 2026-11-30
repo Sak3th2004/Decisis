@@ -136,6 +136,8 @@ const bare: DecisionDetail = {
   hiddenConflicts: 0,
   notes: [],
   unavailable: [],
+  canManage: false,
+  allowedTransitions: [],
 };
 const event = (over: Partial<TimelineEntry>): TimelineEntry => ({
   id: Math.random().toString(),
@@ -152,6 +154,21 @@ const event = (over: Partial<TimelineEntry>): TimelineEntry => ({
 });
 
 describe('Decision detail', () => {
+  it('shows status actions only to a caller who may manage the decision', () => {
+    expect(html(h(Detail, { d: bare }))).not.toContain(S.detail.manage.title);
+    const out = html(
+      h(Detail, { d: { ...bare, status: 'DEPRECATED', canManage: true, allowedTransitions: ['ACCEPTED'] } }),
+    );
+    expect(out).toContain(S.detail.manage.title);
+    expect(out).toContain(`>${S.detail.manage.reinstate}</button>`);
+    expect(out).toContain('<label for="manage-note">');
+    const accepted = html(
+      h(Detail, { d: { ...bare, canManage: true, allowedTransitions: ['DEPRECATED', 'SUPERSEDED'] } }),
+    );
+    expect(accepted).toContain(`>${S.detail.manage.action.DEPRECATED}</button>`);
+    expect(accepted).toContain(`>${S.detail.manage.action.SUPERSEDED}</button>`);
+  });
+
   it('renders every null or empty field as a designed state, without optional panels', () => {
     const out = html(h(Detail, { d: bare }));
     for (const s of [

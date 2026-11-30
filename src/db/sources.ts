@@ -82,6 +82,15 @@ export class SourcesRepo {
     return { source: (await this.findByRef(s.sourceType, s.productRef, s.localId))!, created: false };
   }
 
+  /** Author of the decision's first source (ids are uuidv7, so insert order; upserts never change an id). */
+  async originalAuthor(decisionId: string): Promise<string | null> {
+    const [r] = await this.db.query<Raw>(
+      'SELECT author_account_id FROM decision_sources WHERE decision_id = ? ORDER BY id LIMIT 1',
+      [decisionId],
+    );
+    return r?.author_account_id == null ? null : String(r.author_account_id);
+  }
+
   async findByRef(sourceType: SourceType, productRef: string, localId: string | null): Promise<SourceRow | null> {
     const [r] = await this.db.query<Raw>(
       'SELECT * FROM decision_sources WHERE source_type = ? AND product_ref = ? AND local_id = ?',

@@ -9,6 +9,7 @@ import type { Db } from '../db/db';
 import { DecisionsRepo } from '../db/decisions';
 import { EventsRepo, type EventRow } from '../db/events';
 import { SourcesRepo } from '../db/sources';
+import { allowedTransitions, managers, mayManage } from '../domain/decisionLifecycle';
 import type { HealthBreakdown } from '../domain/health';
 import type { ContradictionView } from '../guard/radar';
 import { log } from '../platform/log';
@@ -26,6 +27,8 @@ export interface DetailEnv {
   health?: (db: Db, decisionId: string) => Promise<HealthBreakdown | null>;
   /** open contradictions (src/guard/radar contradictionsFor); each other decision is permission-checked here */
   contradictions?: (db: Db, decisionId: string) => Promise<ContradictionView[]>;
+  /** the caller, for canManage / allowedTransitions; without it the page is read-only */
+  manager?: { accountId: unknown; isAdmin: () => Promise<boolean> };
 }
 
 /** Newest events shown on the timeline. */
@@ -71,6 +74,10 @@ export async function decisionDetail(db: Db, raw: unknown, env: DetailEnv): Prom
       ...conflicts.map((c) => c.resolvedBy),
     ]);
     const successorVisible = successor ? await canSeeDecision(db, visibility, successor.id) : false;
+    const { manager } = env;
+    const canManage =
+      typeof manager?.accountId === 'string' &&
+      (await mayManage(await managers(db, record), manager.accountId, manager.isAdmin));
 
     const unavailable: DecisionDetail['unavailable'] = [];
     const [health, contradictions] = await Promise.all([
@@ -129,6 +136,8 @@ export async function decisionDetail(db: Db, raw: unknown, env: DetailEnv): Prom
       ...(health ? { health } : {}),
       ...(contradictions ? { contradictions } : {}),
       unavailable,
+      canManage,
+      allowedTransitions: canManage ? allowedTransitions(record.status) : [],
     };
     return ok(detail);
   } catch (e) {
@@ -188,7 +197,7 @@ async function timelineEntry(e: EventRow, visibility: Visibility): Promise<Timel
     at: e.createdAt,
     actor: e.actorAccountId ? { accountId: e.actorAccountId, name: null } : null,
     issueKey: issueVisible ? key : linkedIssue,
-    note: issueVisible ? str(p.note) : null,
+    note: key ? (issueVisible ? str(p.note) : null) : str(p.note),
     from: str(p.from) ?? null,
     to: str(p.to) ?? (e.type === 'CAPTURED' ? str(p.status) : null),
     version: typeof p.version === 'number' && e.type === 'EDITED' ? p.version : null,

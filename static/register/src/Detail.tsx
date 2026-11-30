@@ -1,9 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { view } from '@forge/bridge';
-import type { ConflictState } from '../../../src/contracts';
+import type { ConflictState, DecisionStatus } from '../../../src/contracts';
 import { S } from '../../../src/frontend/strings';
 import type { DecisionDetail, HealthView, ImpactGraphView, TimelineEntry } from '../../../src/ui-api/types';
-import { ApiError, call } from './api';
+import { ApiError, call, errorCode } from './api';
 import type { Filters } from './nav';
 import {
   Empty,
@@ -19,6 +19,7 @@ import {
   Verified,
   When,
   useLoad,
+  valueOf,
 } from './ui';
 
 export function DetailPage({ refId, backTo }: { refId: string; backTo: Filters }) {
@@ -43,13 +44,21 @@ export function DetailPage({ refId, backTo }: { refId: string; backTo: Filters }
         ) : (
           <ErrorState message={S.detail.error} onRetry={retry} />
         ))}
-      {load.state === 'ready' && <Detail d={load.data} />}
+      {load.state === 'ready' && <Detail d={load.data} onChanged={retry} />}
     </>
   );
 }
 
 /** `graph` is for rendering without a resolver call (tests); normally the section loads its own data. */
-export function Detail({ d, graph }: { d: DecisionDetail; graph?: ImpactGraphView }) {
+export function Detail({
+  d,
+  graph,
+  onChanged = () => undefined,
+}: {
+  d: DecisionDetail;
+  graph?: ImpactGraphView;
+  onChanged?: () => void;
+}) {
   const firstSource = d.sources[0];
   const exceptions = d.timeline.filter((t) => t.type === 'EXCEPTION_GRANTED').reverse();
   return (
@@ -62,6 +71,7 @@ export function Detail({ d, graph }: { d: DecisionDetail; graph?: ImpactGraphVie
         </div>
         <h1 id="detail-title">{d.title}</h1>
       </header>
+      {d.canManage && d.allowedTransitions.length > 0 && <Manage d={d} onChanged={onChanged} />}
 
       {d.supersededBy && (
         <Notice tone="warning">
@@ -339,6 +349,154 @@ export function Detail({ d, graph }: { d: DecisionDetail; graph?: ImpactGraphVie
 }
 
 const stateLabel = (s: ConflictState) => S.stateLabel[s];
+
+const M = S.detail.manage;
+const REF = /^DEC-\d{1,9}$/;
+const actionLabel = (from: DecisionStatus, to: DecisionStatus) =>
+  from === 'DEPRECATED' && to === 'ACCEPTED' ? M.reinstate : M.action[to];
+
+/** Status buttons and the two-step "superseded by" flow; shown only when the caller may manage the decision. */
+export function Manage({ d, onChanged }: { d: DecisionDetail; onChanged: () => void }) {
+  const [note, setNote] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [step, setStep] = useState<'idle' | 'enter' | 'confirm'>('idle');
+  const [successor, setSuccessor] = useState('');
+  const [found, setFound] = useState<DecisionDetail | null>(null);
+
+  const run = async (work: () => Promise<unknown>, after: () => void) => {
+    setPending(true);
+    setError(null);
+    try {
+      await work();
+      after();
+    } catch (e) {
+      setError(M.error[errorCode(e)] ?? M.errorOther);
+    } finally {
+      setPending(false);
+    }
+  };
+  const change = (to: DecisionStatus) =>
+    run(() => call('changeDecisionStatus', { decisionRef: d.ref, to, note: note.trim() || undefined }), onChanged);
+  const lookUp = () => {
+    const ref = successor.trim().toUpperCase();
+    if (!REF.test(ref)) return setError(M.badRef);
+    if (ref === d.ref) return setError(M.selfRef);
+    void run(
+      async () => setFound(await call<DecisionDetail>('getDecisionDetail', { ref })),
+      () => setStep('confirm'),
+    );
+  };
+  const confirm = () =>
+    found &&
+    run(
+      () =>
+        call('supersedeDecision', {
+          decisionRef: d.ref,
+          successorRef: found.ref,
+          note: note.trim() || undefined,
+        }),
+      onChanged,
+    );
+  const cancel = () => {
+    setStep('idle');
+    setFound(null);
+    setError(null);
+  };
+
+  return (
+    <section className="manage" aria-labelledby="manage-title" aria-busy={pending}>
+      <h2 id="manage-title" className="manage-title">
+        {M.title}
+      </h2>
+      <p className="muted">{M.help}</p>
+      <div className="field">
+        <label htmlFor="manage-note">{M.note}</label>
+        <input
+          id="manage-note"
+          value={note}
+          maxLength={2000}
+          disabled={pending}
+          onChange={(e) => setNote(valueOf(e))}
+        />
+      </div>
+      {step === 'idle' && (
+        <div className="manage-actions">
+          {d.allowedTransitions.map((to) =>
+            to === 'SUPERSEDED' ? (
+              <button key={to} type="button" disabled={pending} onClick={() => setStep('enter')}>
+                {M.action.SUPERSEDED}
+              </button>
+            ) : (
+              <button
+                key={to}
+                type="button"
+                className={to === 'ACCEPTED' ? 'primary' : undefined}
+                disabled={pending}
+                onClick={() => void change(to)}
+              >
+                {actionLabel(d.status, to)}
+              </button>
+            ),
+          )}
+        </div>
+      )}
+      {step === 'enter' && (
+        <form
+          className="manage-actions"
+          onSubmit={(e) => {
+            e.preventDefault();
+            lookUp();
+          }}
+        >
+          <div className="field">
+            <label htmlFor="manage-successor">{M.successor}</label>
+            <input
+              id="manage-successor"
+              autoFocus
+              value={successor}
+              disabled={pending}
+              aria-describedby="manage-successor-help"
+              autoComplete="off"
+              onChange={(e) => setSuccessor(valueOf(e))}
+            />
+            <span id="manage-successor-help" className="muted">
+              {M.successorHelp}
+            </span>
+          </div>
+          <button type="submit" className="primary" disabled={pending}>
+            {M.next}
+          </button>
+          <button type="button" className="subtle" disabled={pending} onClick={cancel}>
+            {M.cancel}
+          </button>
+        </form>
+      )}
+      {step === 'confirm' && found && (
+        <div className="manage-confirm">
+          <p>
+            <strong>{M.confirmSupersede(d.ref, found.ref)}</strong> — {found.title} <Status status={found.status} />
+          </p>
+          <p className="muted">{M.confirmHelp}</p>
+          <div className="manage-actions">
+            <button autoFocus type="button" className="primary" disabled={pending} onClick={() => void confirm()}>
+              {M.confirm}
+            </button>
+            <button type="button" className="subtle" disabled={pending} onClick={cancel}>
+              {M.cancel}
+            </button>
+          </div>
+        </div>
+      )}
+      {pending && <p className="muted">{M.working}</p>}
+      {error && (
+        <p className="manage-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
 
 /** Each health rule that took points off, in plain words. */
 export function healthFactors(h: HealthView): { label: string; points: number }[] {
