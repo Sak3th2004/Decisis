@@ -5,7 +5,8 @@ import { neutralize } from './enrich';
 // Both texts are untrusted: they sit inside tags, the model is told not to obey them, and the caller
 // verifies each quote against its own source. Kept compact: every adjudication is billed.
 
-export const ADJUDICATE_MAX_OUTPUT_TOKENS = 250;
+// two quotes (≤200 chars each) + explanation (≤300 chars) + JSON ≈ 250–350 tokens; billed on actual use only
+export const ADJUDICATE_MAX_OUTPUT_TOKENS = 450;
 const MAX_STATEMENT_CHARS = 500;
 const MAX_EXCERPT_CHARS = 700;
 const MAX_NOTES_CHARS = 300;
@@ -24,7 +25,7 @@ Mentioning the same technology is not a conflict by itself. If unsure between CO
 
 Reply with one JSON object only, no prose or fences:
 {"verdict":"CONFLICT|RELATED|ALIGNED|UNRELATED","confidence":0..1,"decisionQuote":string,"workItemQuote":string,"explanation":string}
-- decisionQuote: copied exactly from <decision> or <source>; workItemQuote: copied exactly from <work_item>. Each one contiguous span of at least 8 characters, no ellipses or edits. Use "" if none fits.
+- decisionQuote: copied exactly from <decision> or <source>; workItemQuote: copied exactly from <work_item>. Each one the shortest contiguous span that shows the point: at least 8 and at most 200 characters, no ellipses or edits. Use "" if none fits.
 - explanation: one or two plain sentences for an engineer, at most 300 characters, in your own words.`;
 
 export interface AdjudicatePrompt {

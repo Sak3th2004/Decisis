@@ -98,7 +98,7 @@ describe('adjudicate runtime', () => {
     h.replies.haiku = [verdictJson('CONFLICT', 0.9)];
     await adjudicate(conflictInput, OPTS);
     expect(h.calls[0]!.maxTokens).toBe(ADJUDICATE_MAX_OUTPUT_TOKENS);
-    expect(ADJUDICATE_MAX_OUTPUT_TOKENS).toBeLessThanOrEqual(300);
+    expect(ADJUDICATE_MAX_OUTPUT_TOKENS).toBeLessThanOrEqual(500);
   });
 });
 
