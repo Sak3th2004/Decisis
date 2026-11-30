@@ -21,6 +21,15 @@ describe('metrics', () => {
     expect(m.confusion.CONFLICT).toEqual({ CONFLICT: 3, RELATED: 1, UNRELATED: 0 });
   });
 
+  it('counts CONFLICTs on other decisions as false positives, outside the pair confusion matrix', () => {
+    const m = metrics([
+      { gold: 'CONFLICT', predicted: 'CONFLICT', unexpected: 2 },
+      { gold: 'UNRELATED', predicted: 'UNRELATED', unexpected: 1 },
+    ]);
+    expect(m.conflict).toMatchObject({ tp: 1, fp: 3, unexpected: 3, precision: 0.25, recall: 1 });
+    expect(m.accuracy).toBe(1);
+  });
+
   it('is zero, not NaN, with no predictions', () => {
     expect(metrics([]).conflict).toMatchObject({ precision: 0, recall: 0, f05: 0 });
     expect(fBeta(0.5, 1, 0.5)).toBeCloseTo(0.5556, 4);

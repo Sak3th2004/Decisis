@@ -1,4 +1,4 @@
-// npm run eval [-- --classifier retrieval-baseline|guard] [--recorded <calls.jsonl>] [--plan <planned.jsonl>]
+// npm run eval [-- --classifier guard|retrieval-baseline] [--recorded <calls.jsonl>] [--plan <planned.jsonl>]
 //   → prints a summary, writes tools/eval/report.json and report.md. Never calls an LLM.
 //   --plan: runs the guard over the whole grid and writes every adjudication it would ask for (the input for the
 //           one-off dev-site recording), with an upper-bound cost; no report.
@@ -6,12 +6,12 @@ import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { retrievalBaseline, type Classifier } from './classifier';
 import { evaluate, toMarkdown } from './evaluate';
-import { GuardUnavailable, guardClassifier, loadRecording, planCostMicroUsd, unrecorded, type Plan } from './guard';
+import { guardClassifier, loadRecording, planCostMicroUsd, unrecorded, type Plan } from './guard';
 import { loadAdversarial, loadGolden } from './schema';
 
 const { values } = parseArgs({
   options: {
-    classifier: { type: 'string', default: 'retrieval-baseline' },
+    classifier: { type: 'string', default: 'guard' },
     recorded: { type: 'string' },
     plan: { type: 'string' },
   },
@@ -40,14 +40,7 @@ if (recording) {
   if (missing.length) console.warn(`recording has no calls for ${missing.length} item(s): ${missing.join(', ')}`);
 }
 
-let report;
-try {
-  report = await evaluate(golden, make(), adversarial);
-} catch (e) {
-  if (!(e instanceof GuardUnavailable)) throw e;
-  console.log(e.message);
-  process.exit(0);
-}
+const report = await evaluate(golden, make(), adversarial);
 
 if (plan && values.plan) {
   writeFileSync(values.plan, [...plan.values()].map((c) => JSON.stringify(c) + '\n').join(''));
@@ -56,7 +49,8 @@ if (plan && values.plan) {
   const usd = (p: Plan) => `$${(planCostMicroUsd(p) / 1e6).toFixed(2)}`;
   console.log(
     `Planned ${plan.size} adjudications for ${items} items → ${values.plan} (upper bound ${usd(plan)} at fallback rates).\n` +
-      `Only the ${pairs.size} "pair": true calls can change a metric (upper bound ${usd(pairs)}).`,
+      `Pair-only: ${pairs.size} "pair": true calls (upper bound ${usd(pairs)}) score the labelled pairs; the other ` +
+      `${plan.size - pairs.size} only move the unexpected-conflict count.`,
   );
   process.exit(0);
 }

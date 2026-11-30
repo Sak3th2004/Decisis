@@ -1,7 +1,7 @@
 // Eval core: split, metrics, threshold grid search, report. Pure apart from the classifier it is given.
 import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import type { Classifier } from './classifier';
+import type { Classifier, Diagnosis } from './classifier';
 import { DOMAINS, LABELS, domainOf, type AdversarialItem, type Domain, type GoldenItem, type Label } from './schema';
 
 export const HOLDOUT_SHARE = 0.2;
@@ -13,8 +13,25 @@ export type Confusion = Record<Label, Record<Label, number>>; // gold -> predict
 export interface Metrics {
   n: number;
   accuracy: number;
-  conflict: { tp: number; fp: number; fn: number; precision: number; recall: number; f1: number; f05: number };
+  conflict: {
+    tp: number;
+    /** pair false positives + unexpected conflicts */
+    fp: number;
+    fn: number;
+    /** CONFLICTs raised on decisions other than the labelled pair (already included in fp) */
+    unexpected: number;
+    precision: number;
+    recall: number;
+    f1: number;
+    f05: number;
+  };
+  /** labelled pairs only */
   confusion: Confusion;
+}
+export interface Scored {
+  gold: Label;
+  predicted: Label;
+  unexpected?: number;
 }
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -40,13 +57,14 @@ const ratio = (a: number, b: number) => (b === 0 ? 0 : a / b);
 export const fBeta = (p: number, r: number, beta: number) =>
   p + r === 0 ? 0 : ((1 + beta * beta) * p * r) / (beta * beta * p + r);
 
-export function metrics(pairs: readonly { gold: Label; predicted: Label }[]): Metrics {
+export function metrics(pairs: readonly Scored[]): Metrics {
   const confusion = Object.fromEntries(
     LABELS.map((g) => [g, Object.fromEntries(LABELS.map((p) => [p, 0]))]),
   ) as Confusion;
   for (const { gold, predicted } of pairs) confusion[gold][predicted]++;
   const tp = confusion.CONFLICT.CONFLICT;
-  const fp = confusion.RELATED.CONFLICT + confusion.UNRELATED.CONFLICT;
+  const unexpected = pairs.reduce((s, p) => s + (p.unexpected ?? 0), 0);
+  const fp = confusion.RELATED.CONFLICT + confusion.UNRELATED.CONFLICT + unexpected;
   const fn = confusion.CONFLICT.RELATED + confusion.CONFLICT.UNRELATED;
   const precision = ratio(tp, tp + fp);
   const recall = ratio(tp, tp + fn);
@@ -56,21 +74,36 @@ export function metrics(pairs: readonly { gold: Label; predicted: Label }[]): Me
       LABELS.reduce((s, l) => s + confusion[l][l], 0),
       pairs.length,
     ),
-    conflict: { tp, fp, fn, precision, recall, f1: fBeta(precision, recall, 1), f05: fBeta(precision, recall, 0.5) },
+    conflict: {
+      tp,
+      fp,
+      fn,
+      unexpected,
+      precision,
+      recall,
+      f1: fBeta(precision, recall, 1),
+      f05: fBeta(precision, recall, 0.5),
+    },
     confusion,
   };
 }
 
+const score = <S, T>(c: Pick<Classifier<S, T>, 'decide' | 'diagnose'>, gold: Label, s: S, t: T): Scored => ({
+  gold,
+  predicted: c.decide(s, t),
+  unexpected: c.diagnose?.(s, t).unexpectedConflicts ?? 0,
+});
+
 /** Max CONFLICT F0.5 subject to recall ≥ MIN_RECALL (ties: higher accuracy, then grid order). */
 export function gridSearch<S, T>(
-  c: Pick<Classifier<S, T>, 'grid' | 'decide'>,
+  c: Pick<Classifier<S, T>, 'grid' | 'decide' | 'diagnose'>,
   rows: readonly { gold: Label; signals: S }[],
 ): { thresholds: T; metrics: Metrics; recallConstraintMet: boolean; gridSize: number } {
   const grid = c.grid(rows.map((r) => r.signals));
   if (grid.length === 0) throw new Error('classifier produced an empty threshold grid');
   let best: { thresholds: T; metrics: Metrics; recallConstraintMet: boolean } | undefined;
   for (const t of grid) {
-    const m = metrics(rows.map((r) => ({ gold: r.gold, predicted: c.decide(r.signals, t) })));
+    const m = metrics(rows.map((r) => score(c, r.gold, r.signals, t)));
     const ok = m.conflict.recall >= MIN_RECALL;
     const better =
       !best ||
@@ -96,6 +129,16 @@ export interface Report {
   recallConstraintMet: boolean;
   gridSize: number;
   metrics: Record<Split | 'all', Metrics>;
+  /** the same metrics at the classifier's reference (shipped) thresholds */
+  reference: { thresholds: unknown; metrics: Record<Split | 'all', Metrics> } | null;
+  /**
+   * Pipeline classifiers only: misclassified items by the stage that lost them (they add up to all of them).
+   * retrievalMisses: CONFLICT/RELATED pairs whose decision is not in the top-k at all. prefilter: retrieved but
+   * cut by τ_r/τ_p or the adjudication cap. verdict: judged (LLM or deterministic) and judged wrong.
+   */
+  errors: { retrievalMisses: number; prefilter: number; verdict: number } | null;
+  /** Pipeline classifiers only: metrics by how the pair's verdict was reached (verified LLM vs deterministic …). */
+  byPath: Partial<Record<Diagnosis['path'], Metrics>> | null;
   perDomain: Record<Domain, Metrics>;
   latencyMs: { p50: number; p95: number; max: number };
   /** LLM cost per item at the chosen thresholds (micro-USD); null when the classifier never calls an LLM. */
@@ -156,8 +199,17 @@ export async function evaluate<S, T>(
     c,
     rows.filter((r) => split.get(r.item.id) === 'tune'),
   );
-  const scored = rows.map((r) => ({ ...r, predicted: c.decide(r.signals, best.thresholds) }));
-  const m = (pred: (r: (typeof scored)[number]) => boolean) => metrics(scored.filter(pred));
+  const at = (t: T) =>
+    rows.map((r) => ({ ...r, ...score(c, r.gold, r.signals, t), diagnosis: c.diagnose?.(r.signals, t) }));
+  const scored = at(best.thresholds);
+  const m = (pred: (r: (typeof scored)[number]) => boolean, xs = scored) => metrics(xs.filter(pred));
+  const bySplit = (xs: typeof scored) => ({
+    tune: m((r) => split.get(r.item.id) === 'tune', xs),
+    holdout: m((r) => split.get(r.item.id) === 'holdout', xs),
+    all: m(() => true, xs),
+  });
+  const diagnosed = scored.filter((r) => r.diagnosis);
+  const wrong = diagnosed.filter((r) => r.predicted !== r.gold);
   const lat = rows.map((r) => r.latencyMs);
   const costs = c.cost ? rows.map((r) => c.cost!(r.signals, best.thresholds)) : null;
   return {
@@ -175,11 +227,23 @@ export async function evaluate<S, T>(
     thresholds: best.thresholds,
     recallConstraintMet: best.recallConstraintMet,
     gridSize: best.gridSize,
-    metrics: {
-      tune: m((r) => split.get(r.item.id) === 'tune'),
-      holdout: m((r) => split.get(r.item.id) === 'holdout'),
-      all: m(() => true),
-    },
+    metrics: bySplit(scored),
+    reference: c.reference === undefined ? null : { thresholds: c.reference, metrics: bySplit(at(c.reference)) },
+    errors: diagnosed.length
+      ? {
+          // expected decision not in the top-k: no later stage could have saved these
+          retrievalMisses: diagnosed.filter((r) => r.gold !== 'UNRELATED' && !r.diagnosis!.retrieved).length,
+          prefilter: wrong.filter((r) => r.diagnosis!.retrieved && r.diagnosis!.path === 'not-judged').length,
+          verdict: wrong.filter((r) => r.diagnosis!.path !== 'not-judged').length,
+        }
+      : null,
+    byPath: diagnosed.length
+      ? Object.fromEntries(
+          [...new Set(diagnosed.map((r) => r.diagnosis!.path))]
+            .sort()
+            .map((p) => [p, m((r) => r.diagnosis?.path === p)]),
+        )
+      : null,
     perDomain: Object.fromEntries(DOMAINS.map((d) => [d, m((r) => domainOf(r.item) === d)])) as Record<Domain, Metrics>,
     latencyMs: { p50: percentile(lat, 50), p95: percentile(lat, 95), max: Math.max(0, ...lat) },
     costMicroUsd: costs && {
@@ -208,8 +272,9 @@ const usd = (micro: number) => (micro / 1e6).toFixed(4);
 
 export function toMarkdown(r: Report): string {
   const row = (name: string, m: Metrics) =>
-    `| ${name} | ${m.n} | ${f(m.conflict.precision)} | ${f(m.conflict.recall)} | ${f(m.conflict.f1)} | ${f(m.conflict.f05)} | ${f(m.accuracy)} |`;
-  const head = '| | n | CONFLICT P | CONFLICT R | F1 | F0.5 | accuracy |\n|---|---|---|---|---|---|---|';
+    `| ${name} | ${m.n} | ${f(m.conflict.precision)} | ${f(m.conflict.recall)} | ${f(m.conflict.f1)} | ${f(m.conflict.f05)} | ${f(m.accuracy)} | ${r.errors ? m.conflict.unexpected : 'n/a'} |`;
+  const head =
+    '| | n | CONFLICT P | CONFLICT R | F1 | F0.5 | accuracy | unexpected CONFLICTs |\n|---|---|---|---|---|---|---|---|';
   const cm = r.metrics.all.confusion;
   const misses = r.items.filter((i) => i.label !== i.predicted);
   return [
@@ -225,6 +290,34 @@ export function toMarkdown(r: Report): string {
     row('tune', r.metrics.tune),
     row('holdout', r.metrics.holdout),
     row('all', r.metrics.all),
+    ...(r.reference
+      ? [
+          '',
+          `Shipped thresholds \`${JSON.stringify(r.reference.thresholds)}\`:`,
+          '',
+          head,
+          row('tune', r.reference.metrics.tune),
+          row('holdout', r.reference.metrics.holdout),
+          row('all', r.reference.metrics.all),
+        ]
+      : []),
+    '',
+    'Precision counts every CONFLICT raised on a decision other than the labelled pair as a false positive ' +
+      '(unexpected CONFLICTs); the confusion matrix is labelled pairs only.',
+    ...(r.errors
+      ? [
+          '',
+          '## Where errors happen (chosen thresholds, all)',
+          '',
+          `Retrieval misses (expected decision not in the top-k): **${r.errors.retrievalMisses}**; ` +
+            `cut by the prefilter or adjudication cap: **${r.errors.prefilter}**; judged wrong: **${r.errors.verdict}**.`,
+          '',
+          '## By how the pair was judged (all)',
+          '',
+          head,
+          ...Object.entries(r.byPath ?? {}).map(([p, m]) => row(p, m)),
+        ]
+      : []),
     '',
     '## Confusion matrix (all; rows = gold, columns = predicted)',
     '',
