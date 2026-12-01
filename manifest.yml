@@ -10,7 +10,7 @@ app:
     confluence:
       required: false
   rovo:
-    tag: precdnt
+    tag: decisis
     description: Team decision memory. Search decisions and check work or proposals against them.
     keywords:
       - decisions
@@ -75,7 +75,7 @@ modules:
   # ---------- Rovo ----------
   rovo:agent:
     - key: precedent-agent
-      name: Precedent
+      name: Decisis
       description: Decision memory for your team. Why we decided, what binds new work, and who to ask.
       icon: resource:icons;precedent.svg
       prompt: resource:agent-prompts;precedent.md
@@ -104,7 +104,7 @@ modules:
           - decisions-for-work-item
   rovo:mcp:
     - key: precedent-mcp
-      name: Precedent decisions
+      name: Decisis decisions
       tools:
         - search-decisions
         - get-decision
@@ -205,7 +205,7 @@ modules:
       render: native
       resolver:
         function: ui-resolver-fn
-      title: Precedent
+      title: Decisis
       icon: resource:icons;precedent.svg
   jira:globalPage:
     - key: decision-register
@@ -219,7 +219,7 @@ modules:
       render: native
       resolver:
         function: ui-resolver-fn
-      title: Precedent settings
+      title: Decisis settings
   confluence:contentBylineItem:
     - key: page-decisions-byline
       resource: byline-ui
@@ -234,7 +234,7 @@ modules:
       resource: register-ui
       resolver:
         function: ui-resolver-fn
-      title: Precedent decision register
+      title: Decisis decision register
       description: Shows the decisions recorded in this space.
 
   function:

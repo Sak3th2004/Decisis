@@ -82,7 +82,7 @@ export async function routeAction(payload: unknown, deps: RouterDeps): Promise<O
   };
 
   const h = Object.hasOwn(HANDLERS, key) ? HANDLERS[key] : undefined; // "constructor" or "__proto__" are not actions
-  if (!h) return done('unknown', actionError('UNKNOWN_ACTION', 'Precedent does not provide this action.'));
+  if (!h) return done('unknown', actionError('UNKNOWN_ACTION', 'Decisis does not provide this action.'));
   const parsed = h.input.safeParse(normalizeInputs(body));
   if (!parsed.success) return done('invalid', actionError('INVALID_INPUT', inputMessage(parsed.error)));
 
@@ -94,7 +94,7 @@ export async function routeAction(payload: unknown, deps: RouterDeps): Promise<O
     readIssue: deps.readIssue,
     cloudId: typeof invocation.cloudId === 'string' && invocation.cloudId ? invocation.cloudId : null,
   };
-  const timedOut = actionError('TIMEOUT', 'Precedent took too long to answer. Please try again or narrow the request.');
+  const timedOut = actionError('TIMEOUT', 'Decisis took too long to answer. Please try again or narrow the request.');
   try {
     const out = await withTimeout(
       (h.run as (i: unknown, c: ActionContext) => Promise<Output>)(parsed.data, ctx),
@@ -105,6 +105,6 @@ export async function routeAction(payload: unknown, deps: RouterDeps): Promise<O
     return done('ok', fitResponse(out));
   } catch (e) {
     log.error('action.failed', { action: key, message: e instanceof Error ? e.message : String(e) });
-    return done('error', actionError('INTERNAL', 'Precedent could not complete this request. Please try again.'));
+    return done('error', actionError('INTERNAL', 'Decisis could not complete this request. Please try again.'));
   }
 }

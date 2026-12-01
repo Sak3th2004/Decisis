@@ -93,10 +93,7 @@ resolver.define(
     try {
       // Same spend cap and daily budget as every other AI call.
       if (!(await canAfford('haiku', system + user, 20)))
-        return fail(
-          'AI_CAP_REACHED',
-          'The AI spend cap for this site is reached. Precedent runs in deterministic mode.',
-        );
+        return fail('AI_CAP_REACHED', 'The AI spend cap for this site is reached. Decisis runs in deterministic mode.');
       const r = await chatJson('health', 'haiku', system, user, 20);
       const parsed = (() => {
         try {
@@ -116,7 +113,7 @@ resolver.define(
       };
     } catch (e) {
       log.error('llm.check.failed', { message: e instanceof Error ? e.message : String(e) });
-      return fail('AI_UNAVAILABLE', 'Forge LLMs could not be reached. Precedent will work in deterministic mode.');
+      return fail('AI_UNAVAILABLE', 'Forge LLMs could not be reached. Decisis will work in deterministic mode.');
     }
   }),
 );
@@ -396,7 +393,7 @@ resolver.define(
   }),
 );
 
-// Purge of all Precedent data: typed confirmation, then a self-re-enqueueing maintenance job.
+// Purge of all Decisis data: typed confirmation, then a self-re-enqueueing maintenance job.
 resolver.define(
   'startPurge',
   adminOnly(async ({ payload }) => {

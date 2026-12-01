@@ -1,8 +1,8 @@
-# Precedent
+# Decisis
 
 Decision memory and drift guard for Jira and Confluence, built on Atlassian Forge.
 
-Precedent captures the decisions a team already writes (Confluence decision items, DACI pages, `DECISION:` comments), checks new Jira work against them with quoted evidence, records approved exceptions as precedent, and serves the same memory to Rovo and to MCP clients. Everything runs on Atlassian: Forge SQL, KVS and Forge LLMs, with no external services.
+Decisis captures the decisions a team already writes (Confluence decision items, DACI pages, `DECISION:` comments), checks new Jira work against them with quoted evidence, records approved exceptions as precedent, and serves the same memory to Rovo and to MCP clients. Everything runs on Atlassian: Forge SQL, KVS and Forge LLMs, with no external services.
 
 ## Development
 
