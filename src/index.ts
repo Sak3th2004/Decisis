@@ -11,3 +11,4 @@ export { nightly } from './handlers/scheduled/nightly';
 export { hourly } from './handlers/scheduled/hourly';
 export { actionRouter } from './handlers/actions/router';
 export { uiResolver, bylineProperties } from './handlers/resolvers/uiResolvers';
+export { doneGate } from './handlers/validators/doneGate';

@@ -23,6 +23,37 @@ const Issue = z.object({
   }),
 });
 
+export interface FetchedWorkItem {
+  text: string;
+  project: string;
+  labels: string[];
+  done: boolean;
+}
+
+/** Read a work item as the app. null = deleted, not visible to the app, or an unexpected body; other HTTP errors throw. */
+export async function fetchWorkItem(issueKey: string): Promise<FetchedWorkItem | null> {
+  const res = await api
+    .asApp()
+    .requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,description,labels,project,status`);
+  if (!res.ok) {
+    log.warn('guard.fetch-failed', { issueKey, status: res.status });
+    if (res.status === 404) return null;
+    throw new Error(`issue fetch failed: ${res.status}`); // a queue retries; the done gate fails open
+  }
+  const issue = Issue.safeParse(await res.json());
+  if (!issue.success) {
+    log.error('guard.unexpected-body', { issueKey });
+    return null;
+  }
+  const f = issue.data.fields;
+  return {
+    text: [f.summary ?? '', f.description ? toPlainText(f.description as AdfNode) : ''].join('\n'),
+    project: f.project.key,
+    labels: f.labels ?? [],
+    done: f.status?.statusCategory.key === 'done',
+  };
+}
+
 /** Guard one work item: fetch (asApp), run the pipeline in persist mode, optionally comment on new conflicts. */
 export async function guardConsumer(event: AsyncEvent): Promise<void> {
   const job = GuardJob.safeParse(event.body);
@@ -32,34 +63,22 @@ export async function guardConsumer(event: AsyncEvent): Promise<void> {
   }
   const { issueKey } = job.data;
   const started = Date.now();
-  const res = await api
-    .asApp()
-    .requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,description,labels,project,status`);
-  if (!res.ok) {
-    log.warn('guard.fetch-failed', { issueKey, status: res.status });
-    if (res.status === 404) return; // deleted or not visible to the app
-    throw new Error(`issue fetch failed: ${res.status}`); // let the queue retry
-  }
-  const issue = Issue.safeParse(await res.json());
-  if (!issue.success) {
-    log.error('guard.unexpected-body', { issueKey });
-    return;
-  }
-  const f = issue.data.fields;
+  const item = await fetchWorkItem(issueKey);
+  if (!item) return;
   const settings = await getSettings(); // settings can change between enqueue and delivery
-  if (!guardProjectAllowed(settings, f.project.key)) {
+  if (!guardProjectAllowed(settings, item.project)) {
     log.info('guard.issue.ignored', { issueKey, reason: 'project-not-guarded' });
     return;
   }
-  if (f.status?.statusCategory.key === 'done') {
+  if (item.done) {
     log.info('guard.issue.ignored', { issueKey, reason: 'done' });
     return;
   }
 
-  const text = [f.summary ?? '', f.description ? toPlainText(f.description as AdfNode) : ''].join('\n');
+  const { text } = item;
   const result = await runGuard(
     { db: forgeDb, adjudicate: job.data.reason === 'reconcile' ? getBackgroundAdjudicator() : getAdjudicator() },
-    { issueKey, text, project: f.project.key, labels: f.labels ?? [] },
+    { issueKey, text, project: item.project, labels: item.labels },
     { mode: 'persist' },
   );
   let commented = 0;

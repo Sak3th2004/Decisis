@@ -180,6 +180,8 @@ function SetupChecklist({ ai, twg }: { ai: CheckState; twg: CheckState }) {
       <HelperMessage>{S.setupRovoHelp}</HelperMessage>
       <Text>{S.setupMcp}</Text>
       <HelperMessage>{S.setupMcpHelp}</HelperMessage>
+      <Text>{S.setupGate}</Text>
+      <HelperMessage>{S.setupGateHelp}</HelperMessage>
     </Stack>
   );
 }
