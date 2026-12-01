@@ -80,32 +80,30 @@ describe('enqueueGuard', () => {
 });
 
 describe('conflictCommentBody', () => {
-  const base = {
-    ref: 'DEC-4',
-    decisionQuote: 'No new SOAP endpoints',
-    ownerAccountId: 'acc-owner',
-    url: 'https://x.test/p/1',
-  };
   const paragraph = (doc: Record<string, unknown>) =>
     (doc as { content: [{ type: string; attrs: unknown; content: [{ content: Record<string, unknown>[] }] }] })
       .content[0];
 
-  it('is a warning panel with the linked decision, quote and owner mention', () => {
-    const panel = paragraph(conflictCommentBody(base));
+  it('is a warning panel naming the decision and mentioning its owner', () => {
+    const panel = paragraph(conflictCommentBody({ ref: 'DEC-4', ownerAccountId: 'acc-owner' }));
     expect(panel).toMatchObject({ type: 'panel', attrs: { panelType: 'warning' } });
     const nodes = panel.content[0].content;
-    expect(nodes).toContainEqual({ type: 'text', text: 'DEC-4', marks: [{ type: 'link', attrs: { href: base.url } }] });
+    expect(JSON.stringify(nodes)).toContain('DEC-4');
     expect(nodes).toContainEqual({ type: 'mention', attrs: { id: 'acc-owner' } });
-    expect(JSON.stringify(nodes)).toContain('No new SOAP endpoints');
   });
 
-  it('works without owner or url and truncates long quotes', () => {
-    const nodes = paragraph(
-      conflictCommentBody({ ...base, ownerAccountId: null, url: '', decisionQuote: 'x'.repeat(500) }),
-    ).content[0].content;
-    expect(nodes.some((n) => n.type === 'mention')).toBe(false);
-    expect(nodes[1]).toEqual({ type: 'text', text: 'DEC-4' });
-    expect((nodes[2]!.text as string).length).toBeLessThan(320);
+  it('carries no decision text and no source link, whatever it is given (readers may not see the source page)', () => {
+    const raised = {
+      ref: 'DEC-4',
+      ownerAccountId: null,
+      decisionQuote: 'Restricted: we will migrate billing to the secret vendor',
+      url: 'https://site.test/wiki/spaces/SEC/pages/1/Secret+vendor+plan',
+    };
+    const body = JSON.stringify(conflictCommentBody(raised));
+    expect(body).not.toContain('secret vendor');
+    expect(body).not.toContain('Secret+vendor');
+    expect(body).not.toContain('"link"');
+    expect(body).not.toContain('mention');
   });
 });
 

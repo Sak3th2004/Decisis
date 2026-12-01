@@ -1,18 +1,19 @@
 // ADF body of the optional conflict comment (admin toggle, off by default). Pure, no Forge imports.
 import type { RaisedConflict } from './pipeline';
 
-const QUOTE_MAX = 300;
-
 type Node = Record<string, unknown>;
-const text = (t: string, marks?: Node[]): Node => ({ type: 'text', text: t, ...(marks ? { marks } : {}) });
+const text = (t: string): Node => ({ type: 'text', text: t });
 
-/** Warning panel: "Precedent: this work item may conflict with DEC-n — 'quote'. Owner: @owner. …" */
-export function conflictCommentBody(c: Pick<RaisedConflict, 'ref' | 'decisionQuote' | 'ownerAccountId' | 'url'>): Node {
-  const quote = c.decisionQuote.length > QUOTE_MAX ? `${c.decisionQuote.slice(0, QUOTE_MAX - 1)}…` : c.decisionQuote;
-  const ref = c.url ? text(c.ref, [{ type: 'link', attrs: { href: c.url } }]) : text(c.ref);
-  const content: Node[] = [text('Precedent: this work item may conflict with '), ref, text(` — “${quote}”.`)];
+/**
+ * Warning panel: "Precedent: this work item may conflict with DEC-n. Owner: @owner. Open the Precedent panel…".
+ * Everyone who can see the work item reads this comment, including people who cannot view the decision's source
+ * page, so it carries no decision text and no source link (a page URL contains its title): the details live in the
+ * Precedent panel, which checks each reader's permissions.
+ */
+export function conflictCommentBody(c: Pick<RaisedConflict, 'ref' | 'ownerAccountId'>): Node {
+  const content: Node[] = [text(`Precedent: this work item may conflict with ${c.ref}.`)];
   if (c.ownerAccountId) content.push(text(' Owner: '), { type: 'mention', attrs: { id: c.ownerAccountId } }, text('.'));
-  content.push(text(' Open the Precedent panel to acknowledge, supersede or dismiss.'));
+  content.push(text(' Open the Precedent panel to see the decision and acknowledge, supersede or dismiss.'));
   return {
     type: 'doc',
     version: 1,
