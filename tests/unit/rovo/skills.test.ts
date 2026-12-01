@@ -66,7 +66,7 @@ describe('Rovo wiring', () => {
 });
 
 describe('open-source MCP skill', () => {
-  const dir = 'open-source/precedent-decisions';
+  const dir = 'open-source/decisis-decisions';
   const { front, body } = readSkill(dir);
   const readme = readFileSync(resolve(root, dir, 'README.md'), 'utf8');
   const appUuid = manifest.app.id.split('/').pop()!;

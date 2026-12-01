@@ -5,15 +5,15 @@ type Node = Record<string, unknown>;
 const text = (t: string): Node => ({ type: 'text', text: t });
 
 /**
- * Warning panel: "Precedent: this work item may conflict with DEC-n. Owner: @owner. Open the Precedent panel…".
+ * Warning panel: "Decisis: this work item may conflict with DEC-n. Owner: @owner. Open the Decisis panel…".
  * Everyone who can see the work item reads this comment, including people who cannot view the decision's source
  * page, so it carries no decision text and no source link (a page URL contains its title): the details live in the
- * Precedent panel, which checks each reader's permissions.
+ * Decisis panel, which checks each reader's permissions.
  */
 export function conflictCommentBody(c: Pick<RaisedConflict, 'ref' | 'ownerAccountId'>): Node {
-  const content: Node[] = [text(`Precedent: this work item may conflict with ${c.ref}.`)];
+  const content: Node[] = [text(`Decisis: this work item may conflict with ${c.ref}.`)];
   if (c.ownerAccountId) content.push(text(' Owner: '), { type: 'mention', attrs: { id: c.ownerAccountId } }, text('.'));
-  content.push(text(' Open the Precedent panel to see the decision and acknowledge, supersede or dismiss.'));
+  content.push(text(' Open the Decisis panel to see the decision and acknowledge, supersede or dismiss.'));
   return {
     type: 'doc',
     version: 1,

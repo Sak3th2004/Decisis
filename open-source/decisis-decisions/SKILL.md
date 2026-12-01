@@ -1,12 +1,12 @@
 ---
-name: precedent-decisions
-description: Check your team's recorded Jira and Confluence decisions through the Precedent MCP tools before planning or implementing a work item or change, and stop with quoted evidence when the plan conflicts with a binding decision. Use when starting a Jira work item, proposing a design, dependency, datastore, API or security-relevant change, or when the user asks why something was decided.
+name: decisis-decisions
+description: Check your team's recorded Jira and Confluence decisions through the Decisis MCP tools before planning or implementing a work item or change, and stop with quoted evidence when the plan conflicts with a binding decision. Use when starting a Jira work item, proposing a design, dependency, datastore, API or security-relevant change, or when the user asks why something was decided.
 license: MIT
 ---
 
-# Precedent decisions for coding agents
+# Decisis decisions for coding agents
 
-Precedent is an Atlassian Forge app that turns the decisions a team writes in Confluence and Jira into a decision memory. Its tools are served by the Atlassian MCP gateway at `https://mcp.atlassian.com/forge/<appId>` and run with the signed-in user's own permissions. Setup is in `README.md`.
+Decisis is an Atlassian Forge app that turns the decisions a team writes in Confluence and Jira into a decision memory. Its tools are served by the Atlassian MCP gateway at `https://mcp.atlassian.com/forge/<appId>` and run with the signed-in user's own permissions. Setup is in `README.md`.
 
 ## Tools
 - `decisions-for-work-item` `{"issueKey": "PROJ-123"}`: decisions and possible conflicts for a Jira work item.

@@ -15,8 +15,8 @@ export function describeApplies(a: Applicability): string {
 }
 
 export const S = {
-  appName: 'Precedent',
-  notReady: 'Precedent is installed. Decisions will appear here once capture is enabled.',
+  appName: 'Decisis',
+  notReady: 'Decisis is installed. Decisions will appear here once capture is enabled.',
   twgTitle: 'Teamwork Graph',
   twgChecking: 'Checking Teamwork Graph access…',
   twgOk: (n: number) => `Connected. You belong to ${n} team${n === 1 ? '' : 's'}.`,
@@ -33,7 +33,7 @@ export const S = {
   aiUsage: (calls: number, tokens: number) =>
     `AI usage today: ${plural(calls, 'call', 'calls')}, ${plural(tokens, 'token', 'tokens')}.`,
   aiSpend: (spentUsd: string, capUsd: string) => `AI spend on this site: $${spentUsd} of the $${capUsd} cap.`,
-  aiCapReached: 'AI spend cap reached: Precedent now works in deterministic mode (results are marked unverified).',
+  aiCapReached: 'AI spend cap reached: Decisis now works in deterministic mode (results are marked unverified).',
   aiCheck: 'Check AI connection',
   aiChecking: 'Checking AI…',
   aiOk: (model: string) => `AI connected (${model}) and returned valid JSON.`,
@@ -42,7 +42,7 @@ export const S = {
   setupTitle: 'Setup checklist',
   setupChecking: 'Checking…',
   setupConfluence: 'Confluence is linked',
-  setupConfluenceFix: 'Precedent could not read Confluence. Check that the app is installed on the Confluence site.',
+  setupConfluenceFix: 'Decisis could not read Confluence. Check that the app is installed on the Confluence site.',
   setupDecisions: 'Decisions captured',
   setupDecisionsFix: 'Nothing captured yet. Add a decision on a Confluence page, or import history below.',
   setupAi: 'AI connection works',
@@ -51,10 +51,10 @@ export const S = {
   setupTwgFix: 'Teamwork Graph could not be read. Owner and team details will be limited.',
   setupRovo: 'Rovo agent',
   setupRovoHelp:
-    'Enable the Precedent agent in Rovo: open Rovo, choose Agents, find Precedent and turn it on for your users.',
+    'Enable the Decisis agent in Rovo: open Rovo, choose Agents, find Decisis and turn it on for your users.',
   setupMcp: 'MCP tools for other AI clients',
   setupMcpHelp:
-    'In admin.atlassian.com choose Apps, Sites, your site, Connected apps, Precedent, View app details, then Tools to turn the MCP tools on.',
+    'In admin.atlassian.com choose Apps, Sites, your site, Connected apps, Decisis, View app details, then Tools to turn the MCP tools on.',
   okMark: 'Done',
   todoMark: 'To do',
   settingsTitle: 'Settings',
@@ -64,9 +64,9 @@ export const S = {
   guardProjectsLabel: 'Guarded Jira projects',
   guardProjectsHelp: 'Project keys separated by commas or spaces. Leave empty to guard every project.',
   postCommentsLabel: 'Comment on conflicting work items',
-  postCommentsHelp: 'When on, Precedent posts a comment on a work item that conflicts with a recorded decision.',
+  postCommentsHelp: 'When on, Decisis posts a comment on a work item that conflicts with a recorded decision.',
   budgetLabel: 'AI token budget per day',
-  budgetHelp: 'Whole number from 0 to 1,000,000. At 0 Precedent uses keyword matching only.',
+  budgetHelp: 'Whole number from 0 to 1,000,000. At 0 Decisis uses keyword matching only.',
   capLabel: 'AI spend cap (USD)',
   capHelp: (dev: string, eff: string) =>
     `Optional. You can only lower it: developer cap $${dev}, currently in effect $${eff}. Empty uses the developer cap.`,
@@ -92,18 +92,18 @@ export const S = {
   spendOk: (s: string, c: string) => `AI spend: $${s} of the $${c} cap.`,
   spendWarn: (s: string, c: string) => `AI spend is at 80% or more: $${s} of the $${c} cap.`,
   spendFull: (s: string, c: string) =>
-    `AI spend cap reached ($${s} of $${c}). Precedent is running in deterministic mode.`,
-  dangerTitle: 'Delete all Precedent data',
+    `AI spend cap reached ($${s} of $${c}). Decisis is running in deterministic mode.`,
+  dangerTitle: 'Delete all Decisis data',
   dangerHelp:
     'Permanently removes every captured decision, conflict and index entry. Settings and AI spend records are kept.',
   dangerButton: 'Delete all data…',
-  dangerModalTitle: 'Delete all Precedent data?',
+  dangerModalTitle: 'Delete all Decisis data?',
   dangerModalHelp: 'This cannot be undone. Type DELETE to confirm.',
   dangerLabel: 'Confirmation word',
   dangerConfirm: 'Delete everything',
   dangerCancel: 'Cancel',
   purgeRunning: (n: number) => `Deleting… ${plural(n, 'record', 'records')} removed so far.`,
-  purgeDone: (n: number) => `All Precedent data deleted (${plural(n, 'record', 'records')}).`,
+  purgeDone: (n: number) => `All Decisis data deleted (${plural(n, 'record', 'records')}).`,
   purgeFailed: 'Could not start the deletion. Try again.',
 
   // Confluence byline
@@ -112,7 +112,7 @@ export const S = {
   bylineHeading: (n: number) => `${plural(n, 'decision', 'decisions')} captured on this page`,
   bylineEmptyTitle: 'No decisions captured on this page yet',
   bylineEmptyHelp:
-    'Add a decision with the /decision command (or use a DACI page) and Precedent records it in the Decision Register within a minute.',
+    'Add a decision with the /decision command (or use a DACI page) and Decisis records it in the Decision Register within a minute.',
   bylineOpen: 'Open in Decision Register',
   bylineError: 'Could not load the decisions on this page.',
   retry: 'Try again',
@@ -224,7 +224,7 @@ export const S = {
     rationale: 'Why',
     noRationaleTitle: 'No rationale recorded — add one',
     noRationaleHelp:
-      'Decisions without a reason are the first to be quietly reversed. Add the reasoning next to the decision on its source page; Precedent picks it up on the next save.',
+      'Decisions without a reason are the first to be quietly reversed. Add the reasoning next to the decision on its source page; Decisis picks it up on the next save.',
     addRationale: 'Open the source to add it',
     alternatives: 'Alternatives considered',
     noAlternatives: 'No alternatives recorded.',
@@ -371,7 +371,7 @@ export const S = {
   timelineOn: (key: string) => `on ${key}`,
   timelineLinkedPage: 'to a Confluence page',
   timelineBy: (name: string) => `by ${name}`,
-  timelineSystem: 'by Precedent',
+  timelineSystem: 'by Decisis',
 
   // Dashboard
   dash: {
@@ -425,7 +425,7 @@ export const S = {
     barLabel: (day: string, n: number) => `${day}: ${plural(n, 'decision', 'decisions')}`,
   },
   emptyTitle: 'No decisions recorded yet',
-  emptyHelp: 'Precedent captures decisions automatically from:',
+  emptyHelp: 'Decisis captures decisions automatically from:',
   emptyHow: [
     'Confluence: type /decision on a page and write the decision in the decision item.',
     'Confluence: create a page from the DACI template, fill in the outcome and set the status to Decided.',

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Db } from '../db/db';
 
-// "Delete all Precedent data". NEVER add spend_ledger, llm_usage, settings or budget keys here: wiping spend would
+// "Delete all Decisis data". NEVER add spend_ledger, llm_usage, settings or budget keys here: wiping spend would
 // reset the AI cap. One bounded statement per call; the maintenance consumer re-enqueues itself until empty.
 export const PURGE_TABLES = [
   'decision_events',
