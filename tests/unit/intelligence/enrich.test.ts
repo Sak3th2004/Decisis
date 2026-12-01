@@ -5,6 +5,7 @@ import {
   SEARCH_TERMS_MAX,
   buildEnrichPrompt,
   cleanSearchTerms,
+  groundedTitle,
   finalizeEnrichment,
   neutralize,
 } from '../../../src/intelligence/prompts/enrich';
@@ -106,7 +107,8 @@ describe('finalizeEnrichment', () => {
 
   it('falls back to the statement for an empty title and nulls an unquoted rationale', () => {
     const o = finalizeEnrichment(base, buildEnrichPrompt(c).source, c);
-    expect(o.title).toBe(c.statement.slice(0, 80));
+    // the statement, cut at a word boundary within the 80-character title limit
+    expect(o.title).toBe('New integrations must not use the legacy SOAP gateway; use the Payments REST…');
     expect(o.rationale).toBeNull();
     expect(o.predicates).toEqual([]);
   });
@@ -174,5 +176,31 @@ describe('EnrichedDecision (model output)', () => {
     expect(r).toMatchObject({ rationale: null, rationaleQuote: null, ownerHint: null, searchTerms: [] });
     expect(r.alternatives[0]).toEqual({ option: 'Header versioning', reasonRejected: null, quote: null });
     expect(r.predicates[0]!.conditionText).toBeNull();
+  });
+});
+
+describe('groundedTitle', () => {
+  const statement = 'Every production Kubernetes namespace must define CPU and memory limits for all containers.';
+  const source = `${statement}\n\nUnbounded pods starved the shared nodes twice last quarter.`;
+
+  it('keeps a title that names what the decision text talks about', () => {
+    expect(groundedTitle('Kubernetes CPU and memory limits', source, statement)).toBe(
+      'Kubernetes CPU and memory limits',
+    );
+    expect(groundedTitle('Limits for shared nodes', source, statement)).toBe('Limits for shared nodes');
+  });
+
+  it.each(['_placeholder', 'Untitled', '', '   ', 'Decision', 'Q3 roadmap approval'])(
+    'replaces an ungrounded title (%j) with the statement, cut at a word boundary',
+    (title) => {
+      const t = groundedTitle(title, source, statement);
+      expect(t.startsWith('Every production Kubernetes namespace')).toBe(true);
+      expect(t.length).toBeLessThanOrEqual(80);
+      expect(t.endsWith('…')).toBe(true);
+    },
+  );
+
+  it('uses a short statement whole', () => {
+    expect(groundedTitle('_placeholder', 'Use UTC everywhere.', 'Use UTC everywhere.')).toBe('Use UTC everywhere.');
   });
 });

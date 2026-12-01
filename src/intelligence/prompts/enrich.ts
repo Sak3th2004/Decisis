@@ -1,5 +1,6 @@
 import type { DecisionCandidate } from '../../contracts/decision';
 import type { EnrichedDecision } from '../../contracts/llm';
+import { tokenize } from '../../retrieval/tokenizer';
 import { isVerbatim, normalizeText, ZERO_WIDTH } from '../quote';
 
 // Enrichment: one captured decision -> structured record. Page text is untrusted: it sits inside tags,
@@ -9,7 +10,7 @@ import { isVerbatim, normalizeText, ZERO_WIDTH } from '../quote';
 // ≤24 search terms ≈ 150–250; billed on actual use only, once per decision version
 export const ENRICH_MAX_OUTPUT_TOKENS = 1600;
 /** Bump when the enrichment output changes meaningfully: stored decisions are then re-enriched once (throttled). */
-export const ENRICHMENT_VERSION = 2;
+export const ENRICHMENT_VERSION = 3;
 export const SEARCH_TERMS_MAX = 24;
 const SEARCH_TERM_MAX_CHARS = 60;
 const MAX_SOURCE_CHARS = 6000; // ~1,500 tokens
@@ -89,7 +90,7 @@ export function finalizeEnrichment(raw: EnrichedDecision, source: string, c: Dec
   const verified = (q: string | null) => isVerbatim(q, source);
   const rationaleOk = !!raw.rationale && verified(raw.rationaleQuote);
   return {
-    title: (raw.title.trim() || c.statement).slice(0, TITLE_MAX),
+    title: groundedTitle(raw.title, source, c.statement),
     rationale: rationaleOk ? raw.rationale : null,
     rationaleQuote: rationaleOk ? raw.rationaleQuote : null,
     alternatives: raw.alternatives.filter((a) => verified(a.quote)).slice(0, 5),
@@ -104,6 +105,21 @@ export function finalizeEnrichment(raw: EnrichedDecision, source: string, c: Dec
     predicates: raw.predicates.filter((p) => verified(p.quote)).slice(0, 4),
     searchTerms: cleanSearchTerms(raw.searchTerms),
   };
+}
+
+/**
+ * The model's title when it names something the decision text talks about (shares at least one search term with
+ * it); otherwise the statement itself, cut at a word boundary. Rejects placeholders and generic or invented titles.
+ */
+export function groundedTitle(title: string, source: string, statement: string): string {
+  const t = title.trim();
+  const known = new Set(tokenize(source));
+  if (t && tokenize(t).some((w) => known.has(w))) return t.slice(0, TITLE_MAX);
+  const s = statement.trim();
+  if (s.length <= TITLE_MAX) return s;
+  const cut = s.slice(0, TITLE_MAX - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${space > TITLE_MAX / 2 ? cut.slice(0, space) : cut}…`;
 }
 
 // Search terms are free text from untrusted input via the model: keep short keyword-like phrases only, so an
