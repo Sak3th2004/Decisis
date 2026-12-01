@@ -442,7 +442,7 @@ describe('recordDecision', () => {
       ],
     };
     const r = await record(
-      { statement, issueKey: KEY, ownerAccountId: 'acc-owner' },
+      { statement, issueKey: KEY, ownerAccountId: 'acc-owner' }, // a named owner is ignored
       vi.fn(async () => e),
     );
     expect(r.ok && r.data.enriched).toBe(true);
@@ -451,7 +451,7 @@ describe('recordDecision', () => {
     expect(d).toMatchObject({
       title: 'No new SOAP endpoints',
       rationale: 'enriched rationale',
-      ownerAccountId: 'acc-owner',
+      ownerAccountId: ACTOR,
       scope: expect.objectContaining({ projects: ['PAY'], components: ['gateway'] }),
       version: 2,
     });
@@ -474,21 +474,23 @@ describe('recordDecision', () => {
     expect(again.ok && again.data).toEqual({ ...first.data, created: false });
   });
 
-  it('records several decisions from one work item, and without a work item skips source and enrichment', async () => {
+  it('records several decisions from one work item, and never one without a work item', async () => {
     await record({ statement, issueKey: KEY });
     const second = await record({ statement: 'All new APIs go through the REST gateway.', issueKey: KEY });
     expect(second.ok && second.data.created).toBe(true);
     expect(await new SourcesRepo(db).listByProductRef(KEY, ['MANUAL'])).toHaveLength(2);
 
+    // a source-less decision would be visible to nobody yet claim its statement when the team later writes it
     const enrich = vi.fn(async () => null);
     const loose = await record({ statement: 'Every service publishes an OpenAPI document.' }, enrich);
-    expect(loose.ok && loose.data.created).toBe(true);
+    expect(loose).toMatchObject({ error: { code: 'INVALID_INPUT' } });
     expect(enrich).not.toHaveBeenCalled();
+    expect(await db.query('SELECT id FROM decisions')).toHaveLength(2);
   });
 
   it('reports storage failures without details', async () => {
     const broken = { ...db, query: async () => Promise.reject(new Error('sql down')) } as unknown as FakeDb;
-    const r = await recordDecision(broken, { statement }, ACTOR, jiraWith(), unenriched, REGISTER);
+    const r = await recordDecision(broken, { statement, issueKey: KEY }, ACTOR, jiraWith(), unenriched, REGISTER);
     expect(r).toEqual({ ok: false, error: { code: 'RECORD_FAILED', message: S.recordError } });
   });
 });

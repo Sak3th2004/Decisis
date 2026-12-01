@@ -185,13 +185,16 @@ describe('listDecisions v2', () => {
   it('hides decisions whose sources the caller cannot view, and the sources they cannot view', async () => {
     const visible = await decision({ title: 'Visible' }, '10');
     await sources.upsert(visible.id, page('11', 'y'));
-    await decision({ title: 'Restricted' }, '20');
+    const restricted = await decision({ title: 'Restricted' }, '20');
     const { visibility } = seeOnly(['10']);
     const r = await listDecisions(db, {}, noNames, undefined, visibility);
     expect(r.ok && r.data.hidden).toBe(1);
     expect(r.ok && r.data.items.map((d) => [d.title, d.sources.map((s) => s.url)])).toEqual([
       ['Visible', ['https://site.example/wiki/pages/10']],
     ]);
+    // a text query never counts hidden matches: that would confirm what restricted decisions contain
+    const probe = await listDecisions(db, { query: restricted.ref }, noNames, undefined, visibility);
+    expect(probe.ok && probe.data).toMatchObject({ hidden: 0, items: [] });
   });
 
   it('counts open conflicts per decision', async () => {

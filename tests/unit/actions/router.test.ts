@@ -167,13 +167,13 @@ describe('search-decisions', () => {
     expect(out.notes[0]).toMatch(/No accepted decisions you can view matched "kafka".*status ALL/);
   });
 
-  it('omits decisions whose every source is hidden and counts them', async () => {
+  it('omits decisions whose every source is hidden without counting them', async () => {
     await seed('Kafka is the event bus', [page('100')]);
     await seed('Kafka clusters live in the secure zone', [page('999'), issue('SEC-4')]);
     const out = SearchDecisionsOutput.parse(await call('search-decisions', { query: 'kafka' }));
     expect(out.decisions.map((d) => d.statement)).toEqual(['Kafka is the event bus']);
-    expect(out.notes).toEqual(['1 decision was hidden because you cannot view any of its sources.']);
-    expect(JSON.stringify(out)).not.toMatch(/secure zone/);
+    expect(out.notes).toEqual([]); // a hidden count per query would reveal restricted vocabulary
+    expect(JSON.stringify(out)).not.toMatch(/secure zone|hidden/);
   });
 
   it('filters by status and project scope', async () => {
