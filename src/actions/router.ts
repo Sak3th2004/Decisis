@@ -81,7 +81,7 @@ export async function routeAction(payload: unknown, deps: RouterDeps): Promise<O
     return out;
   };
 
-  const h = HANDLERS[key];
+  const h = Object.hasOwn(HANDLERS, key) ? HANDLERS[key] : undefined; // "constructor" or "__proto__" are not actions
   if (!h) return done('unknown', actionError('UNKNOWN_ACTION', 'Precedent does not provide this action.'));
   const parsed = h.input.safeParse(normalizeInputs(body));
   if (!parsed.success) return done('invalid', actionError('INVALID_INPUT', inputMessage(parsed.error)));

@@ -28,10 +28,14 @@ export const CONTEXT_MAX = 1500;
 // Nodes whose children are inline content: their text is joined without separators.
 const TEXTBLOCKS = new Set(['paragraph', 'heading', 'codeBlock', 'decisionItem', 'taskItem']);
 
+/** Real documents nest well under 30 levels; deeper content is hostile or corrupt and is ignored (no stack overflow). */
+export const MAX_ADF_DEPTH = 100;
+
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 /** Plain text of any node. Inline content is concatenated; block children are separated by newlines. */
-export function toPlainText(node: AdfNode): string {
+export function toPlainText(node: AdfNode, depth = 0): string {
+  if (depth > MAX_ADF_DEPTH) return '';
   switch (node.type) {
     case 'text':
       return node.text ?? '';
@@ -52,7 +56,7 @@ export function toPlainText(node: AdfNode): string {
       return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
     }
   }
-  return (node.content ?? []).map(toPlainText).join(TEXTBLOCKS.has(node.type) ? '' : '\n');
+  return (node.content ?? []).map((c) => toPlainText(c, depth + 1)).join(TEXTBLOCKS.has(node.type) ? '' : '\n');
 }
 
 /** Collapse all whitespace (incl. newlines) to single spaces. */
@@ -79,8 +83,6 @@ interface Scan {
   sections: Section[];
 }
 
-// shortcut: recursive walk; ADF nesting is shallow (product editors cap it), switch to an explicit stack if a
-// pathologically deep document ever shows up.
 function scan(doc: AdfNode): Scan {
   const headings: string[] = []; // headings[level-1] = text of the most recent heading at that level
   const sections: Section[] = [{ heading: '', headingPath: [], text: '' }];
@@ -92,7 +94,8 @@ function scan(doc: AdfNode): Scan {
     if (s) sec.text += (sec.text ? '\n' : '') + s;
   };
 
-  const visit = (node: AdfNode) => {
+  const visit = (node: AdfNode, depth = 0) => {
+    if (depth > MAX_ADF_DEPTH) return;
     if (node.type === 'heading') {
       const level = Math.min(6, Math.max(1, Number(node.attrs?.level) || 1));
       const text = oneLine(toPlainText(node));
@@ -118,7 +121,7 @@ function scan(doc: AdfNode): Scan {
       append(cleanLines(toPlainText(node)));
       return;
     }
-    for (const child of node.content ?? []) visit(child);
+    for (const child of node.content ?? []) visit(child, depth + 1);
   };
 
   visit(doc);
@@ -158,9 +161,10 @@ const label = (s: string) =>
 
 const OUTCOME = new Set(['outcome', 'outcomes', 'decision', 'decisions']);
 
-function findAll(node: AdfNode, type: string, out: AdfNode[] = []): AdfNode[] {
+function findAll(node: AdfNode, type: string, out: AdfNode[] = [], depth = 0): AdfNode[] {
+  if (depth > MAX_ADF_DEPTH) return out;
   if (node.type === type) out.push(node);
-  for (const child of node.content ?? []) findAll(child, type, out);
+  for (const child of node.content ?? []) findAll(child, type, out, depth + 1);
   return out;
 }
 
