@@ -24,6 +24,7 @@ import { getIssueGuard, recheckIssue, resolveConflict, type IssueView, type Jira
 import { recordDecision } from '../../ui-api/record';
 import { changeDecisionStatus, supersedeDecision } from '../../ui-api/lifecycle';
 import { enqueueGuard } from '../../guard/queue';
+import { jiraBaseUrl } from '../consumers/captureConsumer';
 import { guardDeps } from './guardWiring';
 import { adminAllowed } from '../../ui-api/admin';
 import { getSettings, saveSettings } from '../../platform/settings';
@@ -203,6 +204,8 @@ resolver.define('getPageDecisions', ({ payload }) => pageDecisions(forgeDb, payl
 // Both calls run as the user, so Jira's own permissions decide what the panel may show or change.
 const jira: JiraAccess = {
   async readIssue(issueKey): Promise<IssueView | null> {
+    const site = jiraBaseUrl(); // in parallel with the read
+    site.catch(() => undefined); // awaited below only when the read succeeds
     const res = await api
       .asUser()
       .requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,description,updated`, {
@@ -213,14 +216,13 @@ const jira: JiraAccess = {
       return null;
     }
     const body = (await res.json()) as {
-      self?: string;
       fields?: { summary?: string; description?: AdfNode | null; updated?: string };
     };
     const f = body.fields ?? {};
     return {
       text: [f.summary ?? '', f.description ? toPlainText(f.description) : ''].join('\n').trim(),
       updated: f.updated ?? '',
-      url: `${new URL(body.self ?? '').origin}/browse/${issueKey}`,
+      url: `${await site}/browse/${issueKey}`,
     };
   },
   async canEditIssue(issueKey) {
@@ -274,22 +276,20 @@ async function pageTitle(pageId: string): Promise<string | null> {
   return ((await res.json()) as { title?: string }).title ?? null;
 }
 
-async function readWorkItem(issueKey: string) {
+async function readWorkItem(issueKey: string, site: () => Promise<string>) {
   const res = await api
     .asUser()
     .requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`, { headers: { Accept: 'application/json' } });
   if (!res.ok) return null;
-  const body = (await res.json()) as { id?: string; self?: string; fields?: { summary?: string } };
+  const body = (await res.json()) as { id?: string; fields?: { summary?: string } };
   if (!body.id) return null;
-  return {
-    id: body.id,
-    summary: body.fields?.summary ?? '',
-    url: `${new URL(body.self ?? '').origin}/browse/${issueKey}`,
-  };
+  return { id: body.id, summary: body.fields?.summary ?? '', url: `${await site()}/browse/${issueKey}` };
 }
 
-resolver.define('getImpactGraph', ({ payload, context }) =>
-  getImpactGraph(
+resolver.define('getImpactGraph', ({ payload, context }) => {
+  let base: Promise<string> | undefined; // looked up once per request, only when a work item is shown
+  const site = () => (base ??= jiraBaseUrl());
+  return getImpactGraph(
     {
       db: forgeDb,
       visibility: createVisibility(probe),
@@ -297,11 +297,11 @@ resolver.define('getImpactGraph', ({ payload, context }) =>
       cloudId: cloudIdOf(context),
       registerPath: registerPath(),
       pageTitle,
-      readWorkItem,
+      readWorkItem: (issueKey: string) => readWorkItem(issueKey, site),
     },
     payload,
-  ),
-);
+  );
+});
 
 resolver.define('getMyWorkDecisions', async ({ context }) => {
   const accountId: unknown = context.accountId;
