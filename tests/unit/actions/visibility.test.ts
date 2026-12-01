@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createVisibility, hiddenNote, targetOf, type Target } from '../../../src/actions/visibility';
+import { createVisibility, targetOf, type Target } from '../../../src/actions/visibility';
 import type { DecisionSource } from '../../../src/contracts';
 
 const src = (over: Partial<DecisionSource>): DecisionSource => ({
@@ -65,10 +65,5 @@ describe('createVisibility', () => {
     });
     expect(await v.visibleSources([src({})])).toEqual([]);
     expect(v.notes()).toHaveLength(1);
-  });
-
-  it('words the hidden note for one and many', () => {
-    expect(hiddenNote(1)).toMatch(/^1 decision was hidden/);
-    expect(hiddenNote(3)).toMatch(/^3 decisions were hidden/);
   });
 });

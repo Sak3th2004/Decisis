@@ -91,8 +91,3 @@ export function createVisibility(probe: Probe) {
     },
   };
 }
-
-export const hiddenNote = (n: number) =>
-  n === 1
-    ? '1 decision was hidden because you cannot view any of its sources.'
-    : `${n} decisions were hidden because you cannot view any of their sources.`;

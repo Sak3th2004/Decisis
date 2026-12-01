@@ -37,8 +37,8 @@ export async function recordDecision(
   const link = (ref: string) => `${registerPath}/decision/${ref}`;
   const decisions = new DecisionsRepo(db);
   try {
-    const issue = issueKey ? await jira.readIssue(issueKey) : null;
-    if (issueKey && !issue) return err('FORBIDDEN', S.guardForbidden);
+    const issue = await jira.readIssue(issueKey);
+    if (!issue) return err('FORBIDDEN', S.guardForbidden);
 
     const contentHash = hashStatement(statement);
     const existing = await decisions.findByHash(contentHash);
@@ -52,13 +52,14 @@ export async function recordDecision(
         alternatives: [],
         status: 'PROPOSED',
         scope: {
-          projects: issueKey ? [projectOf(issueKey)] : [],
+          projects: [projectOf(issueKey)],
           spaces: [],
           components: [],
           labels: [],
           global: false,
         },
-        ownerAccountId: parsed.data.ownerAccountId || actorAccountId,
+        // always the caller: naming someone else would make them appear to own (and @mention them for) it
+        ownerAccountId: actorAccountId,
         decidedAt: null,
         confidence: 1,
         contentHash,
@@ -66,44 +67,38 @@ export async function recordDecision(
       actorAccountId,
       now(),
     );
-    let candidate: DecisionCandidate | null = null;
-    if (issueKey && issue) {
-      const source = {
-        sourceType: 'MANUAL' as const,
-        productRef: issueKey,
-        localId: d.id, // several manual decisions can come from one work item
-        url: issue.url,
-        excerpt: statement,
-        authorAccountId: actorAccountId,
-        capturedAt: now().toISOString(),
-      };
-      await new SourcesRepo(db).upsert(d.id, source);
-      await new LinksRepo(db).add(
-        { decisionId: d.id, targetType: 'JIRA_ISSUE', targetRef: issueKey, relation: 'SOURCE' },
-        actorAccountId,
-        now(),
-      );
-      const context = [rationale, issue.text].filter(Boolean).join('\n\n').slice(0, CONTEXT_MAX);
-      candidate = {
-        statement,
-        source,
-        headingPath: [],
-        context,
-        confidence: 1,
-        spaceKey: null,
-        projectKey: projectOf(issueKey),
-      };
-    }
+    const source = {
+      sourceType: 'MANUAL' as const,
+      productRef: issueKey,
+      localId: d.id, // several manual decisions can come from one work item
+      url: issue.url,
+      excerpt: statement,
+      authorAccountId: actorAccountId,
+      capturedAt: now().toISOString(),
+    };
+    await new SourcesRepo(db).upsert(d.id, source);
+    await new LinksRepo(db).add(
+      { decisionId: d.id, targetType: 'JIRA_ISSUE', targetRef: issueKey, relation: 'SOURCE' },
+      actorAccountId,
+      now(),
+    );
+    const context = [rationale, issue.text].filter(Boolean).join('\n\n').slice(0, CONTEXT_MAX);
+    const candidate: DecisionCandidate = {
+      statement,
+      source,
+      headingPath: [],
+      context,
+      confidence: 1,
+      spaceKey: null,
+      projectKey: projectOf(issueKey),
+    };
     // Searchable before enrichment, so a slow or capped AI call never loses the decision.
     await indexDecision(db, d.id);
 
-    // shortcut: enrichment needs a source URL, so decisions recorded without a work item stay unenriched.
-    const e = candidate
-      ? await enrich(candidate).catch((x: unknown) => {
-          log.warn('ui.record.enrich.failed', { ref: d.ref, message: x instanceof Error ? x.message : String(x) });
-          return null;
-        })
-      : null;
+    const e = await enrich(candidate).catch((x: unknown) => {
+      log.warn('ui.record.enrich.failed', { ref: d.ref, message: x instanceof Error ? x.message : String(x) });
+      return null;
+    });
     if (e) {
       await new PredicatesRepo(db).replaceForDecision(d.id, e.predicates);
       await decisions.updateVersioned(

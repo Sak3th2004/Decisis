@@ -18,7 +18,7 @@ import { SourcesRepo, type SourceRow } from '../db/sources';
 import { searchDecisions } from '../retrieval/search';
 import type { createTwg } from '../twg/client';
 import { actionError, MAX_ITEMS, type ActionError } from './limits';
-import { hiddenNote, type Visibility } from './visibility';
+import type { Visibility } from './visibility';
 
 export interface ActionContext {
   db: Db;
@@ -75,14 +75,13 @@ export async function searchAction(input: SearchDecisionsInput, ctx: ActionConte
   );
 
   const decisions: DecisionSummary[] = [];
-  let hidden = 0;
+  // Hidden matches are not counted: a count per query would tell the caller which words restricted decisions use.
   hits.forEach((h, i) => {
     const first = visible[i]?.[0];
-    if (!first) hidden++;
-    else if (decisions.length < input.limit) decisions.push(summary(h.decision, first.url, h.score));
+    if (first && decisions.length < input.limit) decisions.push(summary(h.decision, first.url, h.score));
   });
 
-  const notes = [...(hidden ? [hiddenNote(hidden)] : []), ...ctx.visibility.notes()];
+  const notes = [...ctx.visibility.notes()];
   if (decisions.length === 0) {
     const which = input.status === 'ALL' ? '' : `${input.status.toLowerCase()} `;
     notes.push(

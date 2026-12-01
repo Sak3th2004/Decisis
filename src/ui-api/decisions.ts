@@ -238,7 +238,8 @@ export async function listDecisions(
     return ok({
       nextCursor: page.nextCursor,
       topOnly,
-      hidden,
+      // only when browsing: a count per text query would tell the caller which words restricted decisions use
+      hidden: q ? 0 : hidden,
       items: rows.map((d) => ({
         id: d.id,
         ref: d.ref,

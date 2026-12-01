@@ -82,8 +82,8 @@ export const ResolveConflictInput = z
 export const RecordDecisionInput = z.object({
   statement: z.string().min(10).max(2000),
   rationale: z.string().max(2000).optional(),
-  issueKey: IssueKey.optional(),
-  ownerAccountId: z.string().optional(),
+  // required: a decision with no source is visible to nobody, yet would claim its statement for later captures
+  issueKey: IssueKey,
 });
 export const ListDecisionsInput = z.object({
   status: z.array(DecisionStatus).optional(),
