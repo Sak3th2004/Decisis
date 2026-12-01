@@ -24,6 +24,11 @@ export interface GuardDeps {
    * (the app-context consumer) no precedents are attached at all.
    */
   canViewIssue?: (issueKey: string) => Promise<boolean>;
+  /**
+   * Can the caller view this decision (uuid)? Set for caller-scoped runs (Rovo, MCP, My work): decisions the caller
+   * cannot view are skipped before they take a candidate slot, so they are never judged, counted or reported.
+   */
+  canSeeDecision?: (decisionId: string) => Promise<boolean>;
   now?: () => Date;
   thresholds?: Thresholds;
 }
@@ -173,7 +178,7 @@ export async function runGuard(deps: GuardDeps, input: GuardInput, opts: GuardOp
           .map((r) => r.decisionId)
       : [],
   );
-  const candidates = await findCandidates(deps.db, text, input, t, maxAdj, result.stats, recheck);
+  const candidates = await findCandidates(deps.db, text, input, t, maxAdj, result.stats, recheck, deps.canSeeDecision);
   /** decision id → what this run found, for closing stale conflicts */
   const evaluated = new Map<string, Judged>();
 
@@ -302,6 +307,7 @@ async function findCandidates(
   max: number,
   stats: GuardResult['stats'],
   recheck: ReadonlySet<string>,
+  canSee?: (decisionId: string) => Promise<boolean>,
 ): Promise<Candidate[]> {
   // ACCEPTED only: superseded, deprecated and proposed decisions never raise conflicts.
   const hits = text.trim()
@@ -336,10 +342,16 @@ async function findCandidates(
       return { decision, bm25Norm, ev, pre, recheck: recheck.has(decision.id), matched: matchedTerms };
     })
     .sort((a, b) => b.pre - a.pre);
-  const candidates = [
+  const eligible = [
     ...scored.filter((c) => c.recheck),
     ...scored.filter((c) => !c.recheck && c.bm25Norm >= t.retrievalMin && c.pre >= t.prefilterMin),
-  ].slice(0, max);
+  ];
+  const candidates: Candidate[] = [];
+  for (const c of eligible) {
+    if (candidates.length === max) break;
+    if (canSee && !(await canSee(c.decision.id))) continue;
+    candidates.push(c);
+  }
   stats.candidates = candidates.length;
   return candidates;
 }

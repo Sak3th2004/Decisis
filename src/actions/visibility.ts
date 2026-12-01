@@ -1,6 +1,8 @@
 // Permission-aware reads: a decision's content is returned only when the caller can view at least one of its
 // sources. The probe (asUser product REST call) is injected; results are cached for one invocation only.
 import type { DecisionSource } from '../contracts';
+import type { Db } from '../db/db';
+import { SourcesRepo } from '../db/sources';
 
 export type Target =
   | { kind: 'page'; pageId: string }
@@ -90,4 +92,9 @@ export function createVisibility(probe: Probe) {
         : [];
     },
   };
+}
+
+/** Can the caller view this decision (uuid)? Yes when at least one of its sources is visible to them. */
+export async function canSeeDecision(db: Db, visibility: Visibility, decisionId: string): Promise<boolean> {
+  return (await visibility.visibleSources(await new SourcesRepo(db).listByDecision(decisionId))).length > 0;
 }

@@ -3,12 +3,11 @@
 // and any related decision. Health breakdown and contradictions come from optional providers.
 import { z } from 'zod';
 import { DecisionRef, err, ok, type ResolverResult } from '../contracts';
-import type { Visibility } from '../actions/visibility';
+import { canSeeDecision, type Visibility } from '../actions/visibility';
 import { ConflictsRepo } from '../db/conflicts';
 import type { Db } from '../db/db';
 import { DecisionsRepo } from '../db/decisions';
 import { EventsRepo, type EventRow } from '../db/events';
-import { SourcesRepo } from '../db/sources';
 import { allowedTransitions, managers, mayManage } from '../domain/decisionLifecycle';
 import type { HealthBreakdown } from '../domain/health';
 import type { ContradictionView } from '../guard/radar';
@@ -159,10 +158,6 @@ async function optional<T>(
     unavailable.push(name);
     return null;
   }
-}
-
-async function canSeeDecision(db: Db, visibility: Visibility, decisionId: string): Promise<boolean> {
-  return (await visibility.visibleSources(await new SourcesRepo(db).listByDecision(decisionId))).length > 0;
 }
 
 /** The radar's items, unchanged, for the other decisions the caller can view, with their current status. */

@@ -505,11 +505,16 @@ describe('check-proposal and decisions-for-work-item', () => {
     ]);
   });
 
-  it('never returns a finding whose sources the caller cannot view, and says the check was limited', async () => {
+  it('treats a decision the caller cannot view as absent: not judged (no AI), not counted, not hinted at', async () => {
     await seed(SOAP, [page('900')]);
-    const r = await call('check-proposal', { text: 'Add an invoice export endpoint to the legacy SOAP gateway' });
-    expect(r).toMatchObject({ verdict: 'CLEAR', findings: [], verified: false });
-    expect(r.notes).toEqual(expect.arrayContaining([expect.stringMatching(/^Check was limited.*cannot view/)]));
+    const adjudicate = vi.fn(async () => null);
+    const text = 'Add an invoice export endpoint to the legacy SOAP gateway';
+    const hidden = await call('check-proposal', { text }, deps({ adjudicate }));
+    expect(adjudicate).not.toHaveBeenCalled();
+    expect(hidden).toMatchObject({ verdict: 'CLEAR', findings: [] });
+    // the answer is exactly what a site without that decision gets: nothing reveals that it exists
+    expect(JSON.stringify(hidden.notes)).not.toMatch(/hidden|cannot view|limited/i);
+    expect(JSON.stringify(hidden.notes)).toContain('no recorded decision is close enough to compare');
   });
 
   it('shows precedent notes only from work items the caller can view', async () => {
