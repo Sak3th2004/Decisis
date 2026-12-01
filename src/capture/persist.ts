@@ -12,6 +12,7 @@ import { log } from '../platform/log';
 import { indexDecision } from '../retrieval/indexer';
 import { oneLine } from './adf/decisions';
 import { hashContext } from './candidates';
+import { groundedTitle } from '../intelligence/prompts/enrich';
 import { diffSources, type StoredSource } from './diff';
 
 export type Enrich = (c: DecisionCandidate) => Promise<EnrichedDecision | null>;
@@ -32,6 +33,8 @@ export interface CaptureSummary {
   enriched: number;
   /** context-driven re-enrichment attempts of unchanged decisions */
   refreshed: number;
+  /** stored titles replaced because they named nothing in the decision text (no AI) */
+  titlesRepaired: number;
 }
 
 /** Re-enrichment of an unchanged decision whose surrounding text changed (or that was never enriched). */
@@ -98,6 +101,7 @@ export async function persistCapture(
     removed: 0,
     enriched: 0,
     refreshed: 0,
+    titlesRepaired: 0,
   };
 
   const stored = await sources.listByProductRef(target.productRef, target.sourceTypes);
@@ -224,14 +228,31 @@ export async function persistCapture(
   });
   const fresh = pending.length ? await sources.freshness(pending.map((p) => p.src.decisionId)) : [];
   const stamped = new Map(fresh.map((f) => [f.id, f.contextHash]));
+  // No AI: a stored title that names nothing in the decision text (e.g. an older enrichment's placeholder) is
+  // replaced by the statement even when re-enrichment is not due.
+  const repairTitle = async (d: DecisionRow, c: DecisionCandidate) => {
+    const title = groundedTitle(d.title, `${c.statement}\n${c.context}`, c.statement);
+    if (title === d.title.trim()) return; // grounded already (whitespace alone is not worth a new version)
+    await decisions.updateVersioned(
+      d.id,
+      d.version,
+      { title },
+      { type: 'EDITED', actorAccountId: null, payload: { field: 'title', reason: 'ungrounded-title' } },
+      now(),
+    );
+    await indexDecision(db, d.id);
+    sum.titlesRepaired++;
+  };
   for (const { c, src, hash } of pending) {
-    if (sum.refreshed >= REFRESH.perJob) break;
     const d = rows.get(src.decisionId);
-    if (!d || CLOSED.has(d.status) || stamped.get(src.id) === hash) continue;
+    if (!d || CLOSED.has(d.status)) continue;
     const t = now();
     const recent = (f: SourceFreshness) =>
       f.decisionId === d.id && f.refreshedAt !== null && t.getTime() - Date.parse(f.refreshedAt) < REFRESH.intervalMs;
-    if (fresh.some(recent)) continue;
+    if (sum.refreshed >= REFRESH.perJob || stamped.get(src.id) === hash || fresh.some(recent)) {
+      await repairTitle(d, c);
+      continue;
+    }
     // Stamp the attempt first: a refused or failed call must not be retried on every capture.
     await sources.setRefreshedAt(src.id, t);
     fresh.push({ id: src.id, decisionId: d.id, contextHash: null, refreshedAt: t.toISOString() });

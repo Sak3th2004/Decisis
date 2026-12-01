@@ -132,6 +132,21 @@ describe('persistCapture', () => {
     expect(enrich).toHaveBeenCalledTimes(2);
   });
 
+  it('repairs an ungrounded stored title without AI when re-enrichment is not due (measured: "_placeholder")', async () => {
+    const enrich = vi.fn(async (c: DecisionCandidate) => ({ ...enriched(c), title: '_placeholder' }));
+    await capture(page(item('a1', SOAP)), enrich);
+    const [d] = (await decisions.list({}, null, 10)).items;
+    expect(d!.title).toBe('_placeholder'); // enrichment output stored as is (finalizeEnrichment is not in this fake)
+    enrich.mockClear();
+    const sum = await capture(page(item('a1', SOAP)), enrich);
+    expect(enrich).not.toHaveBeenCalled(); // context unchanged: no AI
+    expect(sum).toMatchObject({ unchanged: 1, titlesRepaired: 1 });
+    expect((await decisions.getById(d!.id))!.title).toBe(SOAP);
+    expect(await eventTypes(d!.id)).toContain('EDITED');
+    // idempotent: a grounded title is left alone
+    expect(await capture(page(item('a1', SOAP)), enrich)).toMatchObject({ titlesRepaired: 0 });
+  });
+
   it('ignores punctuation/whitespace-only edits', async () => {
     await capture(page(item('a1', SOAP)));
     const sum = await capture(page(item('a1', `  ${SOAP.replace('.', '')}  `)));
