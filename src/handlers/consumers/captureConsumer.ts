@@ -38,7 +38,8 @@ async function fetchJson(res: APIResponse, what: string, ref: string): Promise<u
   throw new Error(`${what} fetch failed: ${res.status}`);
 }
 
-async function jiraBaseUrl(): Promise<string> {
+/** The site's own base URL (a REST response's `self` points at the API gateway, not the site). */
+export async function jiraBaseUrl(): Promise<string> {
   const info = ServerInfo.parse(
     await fetchJson(await api.asApp().requestJira(route`/rest/api/3/serverInfo`), 'serverInfo', '-'),
   );
