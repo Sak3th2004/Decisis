@@ -55,6 +55,9 @@ export const S = {
   setupMcp: 'MCP tools for other AI clients',
   setupMcpHelp:
     'In admin.atlassian.com choose Apps, Sites, your site, Connected apps, Decisis, View app details, then Tools to turn the MCP tools on.',
+  setupGate: 'Decision gate (optional)',
+  setupGateHelp:
+    'Edit a project workflow, select the transition into Done, choose Add rule and add "Decisis decision gate". Work items with a conflict nobody has answered then cannot move until someone complies, records an exception or supersedes the decision.',
   okMark: 'Done',
   todoMark: 'To do',
   settingsTitle: 'Settings',

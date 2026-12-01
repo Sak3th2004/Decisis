@@ -220,6 +220,14 @@ modules:
       resolver:
         function: ui-resolver-fn
       title: Decisis settings
+  jira:workflowValidator:
+    - key: decisis-done-gate
+      name: Decisis decision gate
+      description: Blocks this transition while the work item conflicts with a team decision that nobody has answered (complied, recorded an exception, superseded or dismissed).
+      function: done-gate-fn
+      projectTypes:
+        - company-managed
+        - team-managed
   confluence:contentBylineItem:
     - key: page-decisions-byline
       resource: byline-ui
@@ -242,6 +250,8 @@ modules:
       handler: index.onConfluencePage
     - key: jira-issue-fn
       handler: index.onJiraIssue
+    - key: done-gate-fn
+      handler: index.doneGate
     - key: jira-comment-fn
       handler: index.onJiraComment
     - key: lifecycle-fn
